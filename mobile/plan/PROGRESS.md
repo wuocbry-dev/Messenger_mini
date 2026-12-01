@@ -12,7 +12,7 @@ Trạng thái hợp lệ: `Chưa làm` · `Đang làm` · `Xong`
 | P1 | [P1-giao-dien-nen.md](P1-giao-dien-nen.md) | Xong | 2026-12-01 | Làm lại giao diện app mobile theo design system mới |
 | P2 | [P2-tai-khoan.md](P2-tai-khoan.md) | Xong | 2026-12-01 | Thêm quên mật khẩu, sửa hồ sơ và ảnh đại diện cho app mobile |
 | P3 | [P3-chat-day-du.md](P3-chat-day-du.md) | Xong | 2026-12-01 | Thêm chat nhóm, thông tin hội thoại và tin cuộc gọi cho app mobile |
-| P4 | [P4-anh-va-file.md](P4-anh-va-file.md) | Chưa làm | | |
+| P4 | [P4-anh-va-file.md](P4-anh-va-file.md) | Xong | 2026-12-01 | Thêm gửi và xem ảnh, file cho app mobile |
 | P5 | [P5-goi-1-1.md](P5-goi-1-1.md) | Chưa làm | | |
 | P6 | [P6-goi-nhom.md](P6-goi-nhom.md) | Chưa làm | | |
 | P7 | [P7-hoan-thien-android.md](P7-hoan-thien-android.md) | Chưa làm | | |
@@ -166,7 +166,40 @@ Mỗi bước có một mục bên dưới. Agent ghi lại:
   - `ChatPage.debugMessageCount` (@visibleForTesting) để kiểm tra khử trùng.
 
 ### P4
-_Chưa bắt đầu._
+- **Bắt đầu:** 2026-12-01
+- **Đã xong:** 1, 2, 3, 4, 5, 6, 7, giao diện, test, README
+- **Đang dở:** Không.
+- **Kết quả kiểm tra:** `flutter analyze`: No issues found. `flutter test`: 273 passed (thêm `test/media_test.dart`
+  — cache URL, tải/mở file, gửi đính kèm, khử trùng bong bóng tạm — và `test/ui/attachments_test.dart`).
+  `flutter test screenshot_test --update-goldens`: 78 ảnh. `flutter build apk --debug`: thành công; manifest
+  gộp chỉ còn quyền INTERNET và CAMERA. Đã cài APK lên emulator-5554 và mở app.
+- **Soát giao diện:** Đã chụp và mở xem: chat có ảnh ngang + dọc + file, file tên rất dài, bottom sheet đính kèm,
+  ảnh và file đang tải lên, màn xem ảnh, Ảnh/File đã chia sẻ (có dữ liệu, tab File, rỗng). Đã sửa:
+  - Dòng "Gửi lỗi · chạm để thử lại" tràn 72px ở chữ 130% → `Flexible` + ellipsis (và cho chạm được).
+  - Khi đã đẩy hết dữ liệu nhưng chờ server, chữ "Đang tải lên… 100%" gây hiểu lầm → "Đang gửi…".
+  Ghi nhận: viền đen dày quanh nút "↓" trong ảnh là do test vẽ bóng đổ thành nét liền; trên máy thật là bóng mờ.
+  Lỗi thật tìm được khi test: `MediaRepository.downloadUrl` dùng `whenComplete(() => map.remove(...))` làm
+  Future tự chờ chính nó (treo vĩnh viễn) → sửa callback không trả về Future.
+- **Cần thử tay:**
+  - Gửi ảnh (thư viện + chụp) và PDF từ app, xem trên web; ảnh/file gửi từ web xem được trên app. Cần backend có R2.
+  - Bấm hủy khi đang tải ảnh lớn; tắt mạng giữa chừng rồi "Thử lại".
+  - Chạm file PDF: tải về rồi mở bằng app đọc PDF; máy không có app phù hợp thì hiện thông báo.
+  - Màn xem ảnh: phóng to/kéo, nút tải về rồi "Mở".
+  - Để chat mở quá 15 phút rồi cuộn lại ảnh cũ: URL hết hạn được lấy lại, ảnh vẫn hiện.
+- **Ghi chú cho bước sau:**
+  - `MediaRepository` (Provider toàn app): `downloadUrl(fileId)` (cache bộ nhớ tới trước hạn 30 s, không lưu đĩa),
+    `forget`, `download(attachment)` vào `<documents>/downloads/<fileId>-<tên>`, `open`, `progressOf(fileId)`,
+    `imageFor(url)` (test ghi đè). `opener` thay được trong test (`RecordingOpener` ở harness).
+  - Gửi đính kèm: `AttachmentSender` (mỗi `ChatPage` một cái) → `POST /files` → PUT R2 → `POST /attachments`;
+    `PendingAttachment` âm id; `onIncoming(msg)` khử trùng theo `fileId`. Hủy qua `UploadService.upload(isCancelled:)`.
+  - Chọn file: `AttachmentPicker` / `DeviceAttachmentPicker` (`file_picker` với đuôi được phép, ảnh 2048 px).
+  - Widget: `AttachmentImage` (có `square:` cho lưới), `AttachmentFile`, `PendingAttachmentBubble`,
+    `ImageViewerPage`, `SharedMediaSection` (100 tin mới nhất như web). `FileCard` có `progress`, `width`, `trailing`.
+  - Dependency mới: `file_picker`, `path_provider`, `open_filex`. Manifest gỡ `READ_EXTERNAL_STORAGE`,
+    `READ_MEDIA_*` mà `open_filex` thêm vào.
+  - Test: `TestMediaRepository` (ảnh từ `screenshot_test/fixtures/`, id lẻ = dọc, chẵn = ngang),
+    `FakeBackend.holdUpload` giữ PUT R2, `/files/{id}/download`, `/attachments`. Ảnh trong golden cần
+    `settleImages` (runAsync) để giải mã.
 
 ### P5
 _Chưa bắt đầu._

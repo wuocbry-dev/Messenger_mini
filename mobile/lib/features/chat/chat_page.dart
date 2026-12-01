@@ -7,6 +7,11 @@ import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../../core/realtime.dart';
 import '../../shared/ui/ui.dart';
+import '../file/upload_service.dart';
+import '../user/image_source_picker.dart';
+import 'attachment_picker.dart';
+import 'attachment_sender.dart';
+import 'attachment_widgets.dart';
 import 'chat_store.dart';
 import 'chat_text.dart';
 import 'conversation_info_page.dart';
@@ -15,9 +20,12 @@ import 'message_widgets.dart';
 
 /// Conversation screen (UI-GUIDE §4.5).
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.conversation});
+  const ChatPage({super.key, required this.conversation, this.attachmentPicker});
 
   final Conversation conversation;
+
+  /// Gallery / camera / files; defaults to the device pickers.
+  final AttachmentPicker? attachmentPicker;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -60,6 +68,45 @@ class _ChatPageState extends State<ChatPage> {
   @visibleForTesting
   int get debugMessageCount => _messages.length;
 
+  late final AttachmentSender _attachments;
+  late final AttachmentPicker _picker = widget.attachmentPicker ?? DeviceAttachmentPicker();
+
+  void _onAttachmentsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// [+]: gallery, camera or a file; then upload and send.
+  void _attach() {
+    AppBottomSheet.show(
+      context,
+      title: 'Gửi kèm',
+      actions: [
+        AppSheetAction(
+          icon: Icons.photo_library_outlined,
+          label: 'Ảnh từ thư viện',
+          onTap: () => _pick(() => _picker.pickImage(camera: false)),
+        ),
+        AppSheetAction(
+          icon: Icons.photo_camera_outlined,
+          label: 'Chụp ảnh',
+          onTap: () => _pick(() => _picker.pickImage(camera: true)),
+        ),
+        AppSheetAction(icon: Icons.attach_file_rounded, label: 'Tệp', onTap: () => _pick(_picker.pickFile)),
+      ],
+    );
+  }
+
+  Future<void> _pick(Future<PickedImage?> Function() pick) async {
+    try {
+      final file = await pick();
+      if (file == null || !mounted) return;
+      _attachments.send(file);
+      if (_scroll.hasClients && _scroll.offset > 0) _jumpToBottom();
+    } catch (e) {
+      if (mounted) AppSnack.error(context, e);
+    }
+  }
+
   int get _convId => widget.conversation.id;
   int get _meId => _store.meId;
 
@@ -70,6 +117,12 @@ class _ChatPageState extends State<ChatPage> {
     _api = context.read<ApiClient>();
     _realtime = context.read<RealtimeService>();
     _store.activeConversationId = _convId;
+    _attachments = AttachmentSender(
+      api: _api,
+      uploads: context.read<UploadService>(),
+      conversationId: _convId,
+      onSent: _onIncoming,
+    )..addListener(_onAttachmentsChanged);
 
     _subs.add(_realtime.messages.where((m) => m.conversationId == _convId).listen(_onIncoming));
     _subs.add(_realtime.receipts.where((r) => r.conversationId == _convId).listen(_onReceipt));
@@ -85,6 +138,9 @@ class _ChatPageState extends State<ChatPage> {
     for (final s in _subs) {
       s.cancel();
     }
+    _attachments
+      ..removeListener(_onAttachmentsChanged)
+      ..dispose();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -155,6 +211,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _onIncoming(ChatMessage msg) {
+    _attachments.onIncoming(msg);
     if (_messages.any((m) => m.id == msg.id)) return;
     setState(() {
       _messages = mergeNewestFirst(_messages, [msg]);
@@ -284,7 +341,13 @@ class _ChatPageState extends State<ChatPage> {
               ],
             ),
           ),
-          Composer(controller: _input, onChanged: _onTextChanged, onSend: _send, background: c.surface),
+          Composer(
+            controller: _input,
+            onChanged: _onTextChanged,
+            onSend: _send,
+            onAttach: _attach,
+            background: c.surface,
+          ),
         ],
       ),
     );
@@ -304,7 +367,8 @@ class _ChatPageState extends State<ChatPage> {
     }
 
     final typingIds = store.typingIn(_convId);
-    if (_messages.isEmpty && typingIds.isEmpty) {
+    final pending = _attachments.pending;
+    if (_messages.isEmpty && typingIds.isEmpty && pending.isEmpty) {
       return const EmptyState(
         icon: Icons.waving_hand_rounded,
         title: 'Chưa có tin nhắn',
@@ -317,7 +381,9 @@ class _ChatPageState extends State<ChatPage> {
     final typingMember = typingIds.isEmpty
         ? null
         : conv.members.where((m) => typingIds.contains(m.userId)).firstOrNull;
-    final lead = typingIds.isEmpty ? 0 : 1;
+    final typingRows = typingIds.isEmpty ? 0 : 1;
+    // Bottom up: typing bubble, my uploads in progress, then the messages.
+    final lead = typingRows + pending.length;
 
     return ListView.builder(
       controller: _scroll,
@@ -326,7 +392,16 @@ class _ChatPageState extends State<ChatPage> {
       padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.md),
       itemCount: lead + _messages.length + (_loadingMore ? 1 : 0),
       itemBuilder: (context, index) {
-        if (index < lead) {
+        if (index >= typingRows && index < lead) {
+          final item = pending[index - typingRows];
+          return PendingAttachmentBubble(
+            key: ValueKey('pending-${item.localId}'),
+            item: item,
+            onCancel: () => _attachments.cancel(item),
+            onRetry: () => _attachments.retry(item),
+          );
+        }
+        if (index < typingRows) {
           return TypingBubble(
             name: typingMember?.displayName ?? 'Ai đó',
             avatarUrl: typingMember?.avatarUrl,

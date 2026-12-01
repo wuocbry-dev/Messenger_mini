@@ -125,13 +125,36 @@ class ImagePlaceholderCard extends StatelessWidget {
   }
 }
 
-/// File message: type icon in a soft square, name (shortened in the middle),
-/// size, and a download icon (enabled in P4).
+/// File message (UI-GUIDE §4.6): type icon in a soft square, name shortened
+/// in the middle, size, and a download icon. While downloading, a thin
+/// progress bar and a spinner replace the size line and the icon.
 class FileCard extends StatelessWidget {
-  const FileCard({super.key, required this.attachment, this.onDownload});
+  const FileCard({
+    super.key,
+    required this.attachment,
+    this.onDownload,
+    this.progress,
+    this.width = kMessageCardWidth,
+    this.subtitle,
+    this.trailing,
+  });
 
   final Attachment attachment;
+
+  /// Tap on the card or the icon. Null disables both.
   final VoidCallback? onDownload;
+
+  /// 0…1 while downloading (or uploading), otherwise null.
+  final double? progress;
+
+  /// Null fills the available width (lists).
+  final double? width;
+
+  /// Replaces the size line (e.g. an error).
+  final Widget? subtitle;
+
+  /// Replaces the download icon.
+  final Widget? trailing;
 
   static IconData iconFor(String? mimeType, String name) {
     final type = mimeType ?? '';
@@ -147,55 +170,90 @@ class FileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final a = attachment;
+    final busy = progress != null;
+    final size = a.sizeBytes == null ? null : formatBytes(a.sizeBytes!);
+
     return Semantics(
-      label: 'Tệp ${a.originalName}${a.sizeBytes == null ? '' : ', ${formatBytes(a.sizeBytes!)}'}',
-      child: Container(
-        width: kMessageCardWidth,
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(color: c.surfaceAlt, borderRadius: AppRadius.lgAll),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(color: c.primarySoft, borderRadius: AppRadius.smAll),
-              child: Icon(iconFor(a.mimeType, a.originalName), size: 22, color: c.primary),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: ExcludeSemantics(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Shorten in the middle so the extension stays visible; the
-                    // width decides how many characters fit (about 0.55 em each).
-                    LayoutBuilder(
-                      builder: (context, box) {
-                        final style = AppText.subtitle.copyWith(color: c.textPrimary);
-                        final em = MediaQuery.textScalerOf(context).scale(style.fontSize!);
-                        final fits = (box.maxWidth / (em * 0.58)).floor().clamp(8, 60);
-                        return Text(
-                          middleEllipsis(a.originalName, max: fits),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: style,
-                        );
-                      },
-                    ),
-                    if (a.sizeBytes != null)
-                      Text(formatBytes(a.sizeBytes!), style: AppText.caption.copyWith(color: c.textSecondary)),
-                  ],
+      button: onDownload != null,
+      label: 'Tệp ${a.originalName}${size == null ? '' : ', $size'}${busy ? ', đang tải ${(progress! * 100).round()}%' : ''}',
+      child: Material(
+        color: c.surfaceAlt,
+        borderRadius: AppRadius.lgAll,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: busy ? null : onDownload,
+          child: Container(
+            width: width,
+            padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.xs, AppSpacing.md),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: c.primarySoft, borderRadius: AppRadius.smAll),
+                  child: Icon(iconFor(a.mimeType, a.originalName), size: 22, color: c.primary),
                 ),
-              ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Shorten in the middle so the extension stays visible; the
+                        // width decides how many characters fit (about 0.58 em each).
+                        LayoutBuilder(
+                          builder: (context, box) {
+                            final style = AppText.subtitle.copyWith(color: c.textPrimary);
+                            final em = MediaQuery.textScalerOf(context).scale(style.fontSize!);
+                            final fits = (box.maxWidth / (em * 0.58)).floor().clamp(8, 60);
+                            return Text(
+                              middleEllipsis(a.originalName, max: fits),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: style,
+                            );
+                          },
+                        ),
+                        const SizedBox(height: AppSpacing.xxs),
+                        if (busy)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                            child: ClipRRect(
+                              borderRadius: AppRadius.pillAll,
+                              child: LinearProgressIndicator(
+                                value: progress! > 0 ? progress : null,
+                                minHeight: 4,
+                                backgroundColor: c.border,
+                              ),
+                            ),
+                          )
+                        else if (subtitle != null)
+                          subtitle!
+                        else if (size != null)
+                          Text(size, style: AppText.caption.copyWith(color: c.textSecondary)),
+                      ],
+                    ),
+                  ),
+                ),
+                trailing ??
+                    (busy
+                        ? const SizedBox(
+                            width: AppSpacing.touch,
+                            height: AppSpacing.touch,
+                            child: Center(
+                              child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                            ),
+                          )
+                        : AppIconButton(
+                            icon: Icons.download_rounded,
+                            tooltip: 'Tải về',
+                            size: 20,
+                            color: c.textSecondary,
+                            onPressed: onDownload,
+                          )),
+              ],
             ),
-            AppIconButton(
-              icon: Icons.download_rounded,
-              tooltip: 'Tải về',
-              size: 20,
-              color: c.textSecondary,
-              onPressed: onDownload,
-            ),
-          ],
+          ),
         ),
       ),
     );

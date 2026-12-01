@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
 import '../../shared/ui/ui.dart';
+import 'attachment_widgets.dart';
 import 'message_cards.dart';
 
 /// Where a message sits in its run of consecutive messages from one sender
@@ -191,7 +192,7 @@ class MessageRow extends StatelessWidget {
           msg.type == 'IMAGE'
               ? const ImagePlaceholderCard()
               : FileCard(attachment: Attachment(id: 0, fileId: 0, originalName: 'Tệp đính kèm')),
-        for (final a in msg.attachments) a.isImage ? ImagePlaceholderCard(name: a.originalName) : FileCard(attachment: a),
+        for (final a in msg.attachments) a.isImage ? AttachmentImage(attachment: a) : AttachmentFile(attachment: a),
       ];
       return Column(
         crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -368,10 +369,14 @@ class Composer extends StatelessWidget {
     required this.onSend,
     this.onChanged,
     this.background,
+    this.onAttach,
   });
 
   final TextEditingController controller;
   final VoidCallback onSend;
+
+  /// The [+] button; hidden when null.
+  final VoidCallback? onAttach;
   final ValueChanged<String>? onChanged;
   final Color? background;
 
@@ -386,10 +391,17 @@ class Composer extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
+          padding: EdgeInsets.fromLTRB(onAttach == null ? AppSpacing.md : AppSpacing.xs, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (onAttach != null)
+                AppIconButton(
+                  icon: Icons.add_circle_rounded,
+                  tooltip: 'Đính kèm',
+                  color: c.primary,
+                  onPressed: onAttach,
+                ),
               Expanded(
                 child: TextField(
                   controller: controller,

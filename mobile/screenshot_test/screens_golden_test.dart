@@ -7,6 +7,7 @@
 @Tags(['screenshot'])
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,10 +15,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:messenger_mini/core/models.dart' show AppUser, Conversation;
+import 'package:messenger_mini/core/models.dart' show AppUser, Attachment, Conversation;
 import 'package:messenger_mini/features/auth/auth_controller.dart';
 import 'package:messenger_mini/features/auth/auth_pages.dart';
 import 'package:messenger_mini/features/auth/password_pages.dart';
+import 'package:messenger_mini/features/chat/attachment_picker.dart';
+import 'package:messenger_mini/features/chat/attachment_widgets.dart';
 import 'package:messenger_mini/features/chat/chat_page.dart';
 import 'package:messenger_mini/features/chat/conversation_info_page.dart';
 import 'package:messenger_mini/features/chat/people_picker_page.dart';
@@ -63,6 +66,29 @@ Conversation _directPlaceholder() => Conversation.fromJson({
         {'userId': 2, 'username': 'an.nguyen', 'displayName': 'Nguyễn Văn An'},
       ],
     });
+
+final _photo = Attachment(id: 1, fileId: 4, originalName: 'phong-canh.png', mimeType: 'image/png');
+
+/// Lets real image decoding finish (it runs outside the fake clock).
+Future<void> settleImages(WidgetTester tester) async {
+  for (var i = 0; i < 3; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+    await pumpFrames(tester, frames: 3);
+  }
+}
+
+class _FakeAttachmentPicker implements AttachmentPicker {
+  _FakeAttachmentPicker({this.image, this.file});
+
+  final PickedImage? image;
+  final PickedImage? file;
+
+  @override
+  Future<PickedImage?> pickImage({required bool camera}) async => image;
+
+  @override
+  Future<PickedImage?> pickFile() async => file;
+}
 
 class _FakePicker implements ImageSourcePicker {
   _FakePicker([this.image]);
@@ -251,6 +277,85 @@ void main() {
   shot('54_add_members', (tester, config) async {
     final fake = FakeBackend();
     await pumpScreen(tester, PeoplePickerPage.addTo(conversation: fake.conversation(11)), config: config, backend: fake);
+  });
+
+  shot('46_chat_images_and_files', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, ChatPage(conversation: fake.conversation(11)), config: config, backend: fake);
+    final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(
+        find.byWidgetPredicate((w) => w is AttachmentImage && w.attachment.fileId == 4), 200, scrollable: list);
+    await tester.drag(list, const Offset(0, -120));
+    await settleImages(tester);
+  });
+
+  shot('47_chat_long_file_name', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, ChatPage(conversation: fake.conversation(11)), config: config, backend: fake);
+    final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(
+        find.byWidgetPredicate((w) => w is AttachmentFile && w.attachment.fileId == 6), 200, scrollable: list);
+    await settleImages(tester);
+  });
+
+  shot('48_attach_sheet', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, ChatPage(conversation: fake.conversation(10)), config: config, backend: fake);
+    await tester.tap(find.byTooltip('Đính kèm'));
+    await pumpFrames(tester);
+  });
+
+  shot('49_chat_uploading', (tester, config) async {
+    final fake = FakeBackend()..holdUpload = Completer<void>();
+    final photo = File('screenshot_test/fixtures/photo_landscape.png').readAsBytesSync();
+    final picker = _FakeAttachmentPicker(
+      image: PickedImage(name: 'phong-canh.png', bytes: photo, mimeType: 'image/png'),
+      file: PickedImage(name: 'slide-thuyet-trinh-nhom.pdf', bytes: Uint8List(320000), mimeType: 'application/pdf'),
+    );
+    await pumpScreen(tester, ChatPage(conversation: fake.conversation(10), attachmentPicker: picker),
+        config: config, backend: fake);
+    for (final label in ['Tệp', 'Ảnh từ thư viện']) {
+      await tester.tap(find.byTooltip('Đính kèm'));
+      await pumpFrames(tester);
+      await tester.tap(find.text(label));
+      await pumpFrames(tester);
+    }
+    await settleImages(tester);
+    fake.holdUpload!.complete();
+  });
+
+  shot('55_image_viewer', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, ImageViewerPage(attachment: _photo), config: config, backend: fake, withStore: false);
+    await settleImages(tester);
+  });
+
+  shot('56_shared_media', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, ConversationInfoPage(conversation: fake.conversation(11)), config: config, backend: fake);
+    final list = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.byType(SegmentedButton<bool>), 300, scrollable: list);
+    await tester.drag(list, const Offset(0, -200));
+    await settleImages(tester);
+  });
+
+  shot('57_shared_files', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, ConversationInfoPage(conversation: fake.conversation(11)), config: config, backend: fake);
+    final list = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.byType(SegmentedButton<bool>), 300, scrollable: list);
+    await tester.ensureVisible(find.text('File (2)'));
+    await tester.tap(find.text('File (2)'));
+    await tester.drag(list, const Offset(0, -200));
+    await pumpFrames(tester);
+  });
+
+  shot('58_shared_media_empty', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, ConversationInfoPage(conversation: fake.conversation(12)), config: config, backend: fake);
+    final list = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('Chưa có ảnh nào'), 300, scrollable: list);
+    await pumpFrames(tester);
   });
 
   shot('42_chat_empty', (tester, config) async {

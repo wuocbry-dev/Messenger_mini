@@ -6,6 +6,7 @@ import '../../shared/ui/ui.dart';
 import 'chat_store.dart';
 import 'conversation_avatar.dart';
 import 'people_picker_page.dart';
+import 'shared_media.dart';
 
 /// Conversation details (UI-GUIDE §4.7): big avatar, name and status, a row
 /// of round actions, members (groups) and shared media (P4).
@@ -161,25 +162,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             ],
             SectionHeader('Ảnh và file đã chia sẻ',
                 padding: const EdgeInsets.fromLTRB(0, AppSpacing.xl, 0, AppSpacing.sm)),
-            _Card(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  child: Row(
-                    children: [
-                      Icon(Icons.photo_library_outlined, size: 24, color: c.textMuted),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: Text(
-                          'Ảnh và file trong cuộc trò chuyện sẽ hiện ở đây.',
-                          style: AppText.bodySmall.copyWith(color: c.textSecondary),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+            SharedMediaSection(conversationId: conv.id),
           ],
         ),
       ),

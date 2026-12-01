@@ -31,8 +31,13 @@ web frontend: REST under `/api/v1` and native WebSocket/STOMP at `/ws`.
   thoại bị nhỡ" in red for the callee, "Không trả lời" for the caller).
 - Older messages load page by page when you scroll up.
 
-Not yet: sending images/files in chat (image/file messages show a placeholder
-card), voice/video calls (Agora; "Gọi lại" is visible but disabled).
+- Images and files: [+] in the composer sends a photo (gallery or camera) or
+  a file (PDF, TXT, ZIP, images; up to 50 MB). The bubble shows upload
+  progress with cancel / retry. Pictures show inline (tap for a full-screen
+  viewer with zoom and download); files download into the app's folder and
+  open in another app. Conversation info lists shared photos and files.
+
+Not yet: voice/video calls (Agora; "Gọi lại" is visible but disabled).
 
 ## Layout
 
@@ -46,7 +51,9 @@ lib/
                  (new group, add members), chat_text.dart (call wording,
                  typing label, previews, page merge)
     home/        shell with tabs: chats, people
-    file/        UploadService: POST /files then PUT to the presigned R2 URL
+    file/        UploadService: POST /files then PUT to the presigned R2 URL;
+                 MediaRepository: download URLs (memory cache until expiry),
+                 downloads into the app folder, open in another app
     user/        edit profile page, camera / photo picker wrapper
     settings/    settings tab (profile card, account, theme, sign out)
   shared/
@@ -121,7 +128,10 @@ must use HTTPS.
 ## Permissions
 
 - `INTERNET`.
-- `CAMERA`, only when taking a profile photo; asked at that moment.
+- `CAMERA`, only when taking a photo (profile or chat); asked at that moment.
+- No storage permission: files are picked with the system picker and saved in
+  the app's own folder (`open_filex`'s media permissions are removed in the
+  manifest).
 - Picking from the gallery uses the Android photo picker (Android 13+, or the
   Google Play backport), which needs no storage permission.
 

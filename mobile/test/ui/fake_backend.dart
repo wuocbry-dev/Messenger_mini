@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -51,6 +52,9 @@ class FakeBackend {
 
   /// Answer for `PUT` to the presigned R2 URL.
   int r2PutStatus = 200;
+
+  /// When set, `PUT` to R2 waits for it (uploads stay "in progress").
+  Completer<void>? holdUpload;
 
   String _at(Duration ago) => now.subtract(ago).toUtc().toIso8601String();
 
@@ -206,6 +210,12 @@ class FakeBackend {
             _msg(204, 11, 3, 'Trần Thị Bình', const Duration(hours: 3), null, type: 'IMAGE', attachments: [
               {'id': 1, 'fileId': 1, 'attachmentType': 'IMAGE', 'mimeType': 'image/jpeg', 'originalName': 'so-do.jpg', 'sizeBytes': 182000},
             ]),
+            _msg(212, 11, 3, 'Trần Thị Bình', const Duration(hours: 3, minutes: 1), null, type: 'IMAGE', attachments: [
+              {'id': 4, 'fileId': 4, 'attachmentType': 'IMAGE', 'mimeType': 'image/png', 'originalName': 'phong-canh.png', 'sizeBytes': 240000},
+            ]),
+            _msg(211, 11, 5, 'Phạm Thu Dung', const Duration(hours: 4), null, type: 'FILE', attachments: [
+              {'id': 6, 'fileId': 6, 'attachmentType': 'FILE', 'mimeType': 'text/plain', 'originalName': 'bien-ban-hop-nhom-do-an-mobile-tuan-12-ban-cuoi-cung-da-sua-lan-3.txt', 'sizeBytes': 5321},
+            ]),
             _msg(203, 11, 1, 'Trần Minh Anh', const Duration(days: 1), null,
                 type: 'CALL', call: _call(1, 'ENDED', type: 'VIDEO', duration: 754, group: true, joined: 3)),
             _msg(202, 11, null, '', const Duration(days: 2), 'Trần Minh Anh đã tạo nhóm "Nhóm đồ án Mobile"', type: 'SYSTEM'),
@@ -237,7 +247,29 @@ class FakeBackend {
 
   Future<http.Response> _handle(http.Request req) async {
     final path = req.url.path;
-    if (req.url.host == 'r2.example.com') return http.Response('', r2PutStatus);
+    final parts = path.split('/'); // ['', 'api', 'v1', ...]
+    if (req.url.host == 'r2.example.com') {
+      if (req.method == 'GET') return http.Response('file-bytes', 200);
+      await holdUpload?.future;
+      return http.Response('', r2PutStatus);
+    }
+    if (req.method == 'GET' && parts.length == 6 && parts[3] == 'files' && parts[5] == 'download') {
+      final id = int.parse(parts[4]);
+      return _json(200, {
+        'fileId': id,
+        'downloadUrl': 'https://r2.example.com/files/$id',
+        'downloadUrlExpiresInSeconds': 900,
+      });
+    }
+    if (req.method == 'POST' && parts.length == 6 && parts[3] == 'conversations' && parts[5] == 'attachments') {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      final msg = _msg(5000 + (body['fileId'] as int), int.parse(parts[4]), 1, 'Trần Minh Anh', Duration.zero, null,
+          type: body['type'] as String,
+          attachments: [
+            {'id': 1, 'fileId': body['fileId'], 'attachmentType': body['type'], 'mimeType': 'image/jpeg', 'originalName': 'new.jpg', 'sizeBytes': 4},
+          ]);
+      return _json(200, msg);
+    }
     if (req.method == 'POST' && path == '/api/v1/auth/password/forgot') return http.Response('', 202);
     if (req.method == 'POST' && path == '/api/v1/auth/password/reset') {
       final token = (jsonDecode(req.body) as Map<String, dynamic>)['token'];
@@ -269,7 +301,6 @@ class FakeBackend {
     if (mode == FakeMode.error && req.method == 'GET' && path != '/api/v1/users/me') {
       return _json(500, {'code': 'INTERNAL_ERROR', 'message': 'boom'});
     }
-    final parts = path.split('/'); // ['', 'api', 'v1', ...]
     if (req.method == 'POST' && path == '/api/v1/conversations/group') {
       final body = jsonDecode(req.body) as Map<String, dynamic>;
       final ids = (body['memberIds'] as List).cast<int>();

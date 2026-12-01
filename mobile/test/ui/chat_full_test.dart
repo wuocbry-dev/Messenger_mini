@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:messenger_mini/core/models.dart';
+import 'package:messenger_mini/features/chat/attachment_widgets.dart';
 import 'package:messenger_mini/features/chat/chat_page.dart';
 import 'package:messenger_mini/features/chat/chat_store.dart';
 import 'package:messenger_mini/features/chat/conversation_info_page.dart';
@@ -155,7 +156,7 @@ void main() {
       final list = _messageList();
       for (final f in [
         find.byType(FileCard),
-        find.byType(ImagePlaceholderCard),
+        find.byType(AttachmentImage),
         find.text('Cuộc gọi nhóm thoại bị nhỡ'),
         find.text('Cuộc gọi nhóm video'),
         find.textContaining('đã tạo nhóm'),

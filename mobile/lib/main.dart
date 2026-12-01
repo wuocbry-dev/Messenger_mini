@@ -6,6 +6,7 @@ import 'core/realtime.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/auth_pages.dart';
 import 'features/chat/chat_store.dart';
+import 'features/file/media_repository.dart';
 import 'features/file/upload_service.dart';
 import 'features/home/home_page.dart';
 import 'features/user/image_source_picker.dart';
@@ -23,6 +24,7 @@ Future<void> main() async {
         Provider.value(value: api),
         Provider.value(value: realtime),
         Provider.value(value: UploadService(api)),
+        ChangeNotifierProvider(create: (_) => MediaRepository(api)),
         ChangeNotifierProvider.value(value: theme),
         ChangeNotifierProvider(create: (_) => AuthController(api, realtime)..init()),
       ],

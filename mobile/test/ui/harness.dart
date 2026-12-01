@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +13,7 @@ import 'package:messenger_mini/core/models.dart';
 import 'package:messenger_mini/core/realtime.dart';
 import 'package:messenger_mini/features/auth/auth_controller.dart';
 import 'package:messenger_mini/features/chat/chat_store.dart';
+import 'package:messenger_mini/features/file/media_repository.dart';
 import 'package:messenger_mini/features/file/upload_service.dart';
 import 'package:messenger_mini/shared/theme/theme.dart';
 
@@ -37,6 +42,43 @@ const screenConfigs = [
 ];
 
 /// Everything a screen may read from the provider tree, wired to a [FakeBackend].
+/// A 1×1 PNG for images in widget tests.
+final kTinyPng = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+
+/// Loads images from memory instead of the network: fixture photos when
+/// they exist (screenshots), a tiny PNG otherwise. Odd file ids get the
+/// portrait photo, even ones the landscape photo.
+class TestMediaRepository extends MediaRepository {
+  TestMediaRepository(super.api, {super.client, super.opener, super.directory});
+
+  static final _landscape = _fixture('photo_landscape.png');
+  static final _portrait = _fixture('photo_portrait.png');
+
+  static List<int>? _fixture(String name) {
+    final f = File('screenshot_test/fixtures/$name');
+    return f.existsSync() ? f.readAsBytesSync() : null;
+  }
+
+  @override
+  ImageProvider imageFor(String url) {
+    final id = int.tryParse(RegExp(r'/files/(\d+)').firstMatch(url)?.group(1) ?? '') ?? 0;
+    final bytes = (id.isOdd ? _portrait : _landscape) ?? kTinyPng;
+    return MemoryImage(Uint8List.fromList(bytes));
+  }
+}
+
+/// Records what the app asked to open in another app.
+class RecordingOpener implements FileOpener {
+  final opened = <String>[];
+
+  @override
+  Future<bool> open(String path, {String? mimeType}) async {
+    opened.add(path);
+    return true;
+  }
+}
+
 class TestApp {
   TestApp._(this.backend, this.api, this.realtime, this.auth, this.theme);
 
@@ -48,6 +90,9 @@ class TestApp {
 
   /// Created lazily by the provider when the screen needs it.
   ChatStore? store;
+
+  late final TestMediaRepository media;
+  final opener = RecordingOpener();
 }
 
 /// Pumps [screen] inside the app's theme and providers at [config]'s size,
@@ -81,7 +126,9 @@ Future<TestApp> pumpScreen(
   final auth = AuthController(api, realtime)..status = authStatus;
   if (authStatus == AuthStatus.signedIn) auth.me = me ?? fakeMe;
   final theme = ThemeController(initial: config.dark ? ThemeMode.dark : ThemeMode.light);
-  final app = TestApp._(fake, api, realtime, auth, theme);
+  final app = TestApp._(fake, api, realtime, auth, theme)
+    ..media = TestMediaRepository(api, client: fake.client, directory: () async => Directory.systemTemp);
+  app.media.opener = app.opener;
 
   Widget child = screen;
   if (withStore) {
@@ -97,6 +144,7 @@ Future<TestApp> pumpScreen(
         Provider.value(value: api),
         Provider.value(value: realtime),
         Provider.value(value: UploadService(api, client: fake.client)),
+        ChangeNotifierProvider<MediaRepository>.value(value: app.media),
         ChangeNotifierProvider.value(value: auth),
         ChangeNotifierProvider.value(value: theme),
       ],
