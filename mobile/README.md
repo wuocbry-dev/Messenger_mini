@@ -23,8 +23,16 @@ web frontend: REST under `/api/v1` and native WebSocket/STOMP at `/ws`.
 - Settings: profile card, edit profile, change password, light / dark / system
   theme (saved on the device), sign out with confirmation.
 
-Not yet: sending images/files in chat, voice calls (Agora), creating groups.
-Image, file and call messages from the web show as a short placeholder.
+- Groups: create one from ✎ → "Tạo nhóm mới" (2–49 other people, optional
+  name), add people from the conversation info page. Group chats show the
+  sender's name and avatar per run of messages and who is typing.
+- Conversation info: members with online state; shared media comes in P4.
+- Call history: finished calls show as cards worded for the viewer ("Cuộc gọi
+  thoại bị nhỡ" in red for the callee, "Không trả lời" for the caller).
+- Older messages load page by page when you scroll up.
+
+Not yet: sending images/files in chat (image/file messages show a placeholder
+card), voice/video calls (Agora; "Gọi lại" is visible but disabled).
 
 ## Layout
 
@@ -33,7 +41,10 @@ lib/
   core/          config, models, REST client, STOMP realtime service
   features/
     auth/        AuthController, login / register, forgot / reset password
-    chat/        ChatStore (shared chat state), chat page, message widgets
+    chat/        ChatStore (shared chat state), chat page, message widgets and
+                 cards (call / file / image), conversation info, people picker
+                 (new group, add members), chat_text.dart (call wording,
+                 typing label, previews, page merge)
     home/        shell with tabs: chats, people
     file/        UploadService: POST /files then PUT to the presigned R2 URL
     user/        edit profile page, camera / photo picker wrapper

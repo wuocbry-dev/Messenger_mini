@@ -118,6 +118,57 @@ class ChatStore extends ChangeNotifier {
     return conv;
   }
 
+  /// Adds [conv] to the list, or replaces the entry with the same id while
+  /// keeping its last message.
+  void upsertConversation(Conversation conv) {
+    final i = conversations.indexWhere((c) => c.id == conv.id);
+    if (i >= 0) {
+      conv.lastMessage ??= conversations[i].lastMessage;
+      conversations = [...conversations]..[i] = conv;
+    } else {
+      conversations = [conv, ...conversations];
+    }
+    _notify();
+  }
+
+  /// Fresh members and title (`GET /conversations/{id}`).
+  Future<Conversation> refreshConversation(int id) async {
+    final res = await api.get('/api/v1/conversations/$id');
+    final conv = Conversation.fromJson(res as Map<String, dynamic>);
+    upsertConversation(conv);
+    return conversationById(id) ?? conv;
+  }
+
+  /// `POST /conversations/group`: [memberIds] are the other people (2–49).
+  Future<Conversation> createGroup({String? title, required List<int> memberIds}) async {
+    final t = title?.trim();
+    final res = await api.post('/api/v1/conversations/group', {
+      if (t != null && t.isNotEmpty) 'title': t,
+      'memberIds': memberIds,
+    });
+    final conv = Conversation.fromJson(res as Map<String, dynamic>);
+    upsertConversation(conv);
+    return conv;
+  }
+
+  /// `POST /conversations/{id}/members` (groups only).
+  Future<Conversation> addMembers(int conversationId, List<int> userIds) async {
+    final res = await api.post('/api/v1/conversations/$conversationId/members', {'userIds': userIds});
+    final conv = Conversation.fromJson(res as Map<String, dynamic>);
+    upsertConversation(conv);
+    return conversationById(conversationId) ?? conv;
+  }
+
+  /// `GET /users/search?q=`: other users matching [query] (me excluded).
+  Future<List<UserSummary>> searchUsers(String query) async {
+    final res = await api.get('/api/v1/users/search?q=${Uri.encodeQueryComponent(query.trim())}');
+    return (res as List)
+        .cast<Map<String, dynamic>>()
+        .map(UserSummary.fromJson)
+        .where((u) => u.id != meId)
+        .toList();
+  }
+
   bool isOnline(int userId) => _presence[userId]?.online ?? false;
   DateTime? lastSeen(int userId) => _presence[userId]?.lastSeenAt;
 

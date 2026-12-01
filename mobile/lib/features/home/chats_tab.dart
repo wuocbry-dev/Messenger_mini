@@ -6,6 +6,7 @@ import '../../core/realtime.dart';
 import '../../shared/ui/ui.dart';
 import '../auth/auth_controller.dart';
 import '../chat/chat_store.dart';
+import '../chat/chat_text.dart';
 import '../chat/conversation_avatar.dart';
 import 'home_page.dart';
 
@@ -78,7 +79,7 @@ class _ChatsTabState extends State<ChatsTab> {
                   onImageError: context.read<AuthController>().reloadMe,
                 ),
           actions: [
-            AppIconButton(icon: Icons.edit_outlined, tooltip: 'Tin nhắn mới', onPressed: widget.onFindPeople),
+            AppIconButton(icon: Icons.edit_outlined, tooltip: 'Soạn tin', onPressed: () => _compose(context)),
           ],
         ),
         Padding(
@@ -89,6 +90,18 @@ class _ChatsTabState extends State<ChatsTab> {
         Expanded(
           child: RefreshIndicator(onRefresh: store.refreshAll, child: body),
         ),
+      ],
+    );
+  }
+
+  /// ✎: a 1-to-1 message (pick someone in People) or a new group.
+  void _compose(BuildContext context) {
+    AppBottomSheet.show(
+      context,
+      title: 'Soạn tin',
+      actions: [
+        AppSheetAction(icon: Icons.person_outline_rounded, label: 'Tin nhắn mới', onTap: widget.onFindPeople),
+        AppSheetAction(icon: Icons.group_add_outlined, label: 'Tạo nhóm mới', onTap: () => openNewGroup(context)),
       ],
     );
   }
@@ -175,17 +188,17 @@ class _ConversationRow extends StatelessWidget {
 
     String preview;
     if (typing) {
-      preview = 'đang soạn tin…';
+      // Groups say who: "An đang soạn tin…", "An và 2 người khác đang soạn tin…".
+      preview = c.isGroup
+          ? typingLabel([
+              for (final m in c.members)
+                if (store.typingIn(c.id).contains(m.userId)) shortName(m.displayName),
+            ])
+          : 'đang soạn tin…';
     } else if (last == null) {
-      preview = 'Chưa có tin nhắn';
-    } else if (last.type == 'SYSTEM') {
-      preview = last.preview;
-    } else if (last.senderId == me) {
-      preview = 'Bạn: ${last.preview}';
-    } else if (c.isGroup) {
-      preview = '${shortName(last.senderDisplayName)}: ${last.preview}';
+      preview = c.isGroup ? 'Nhóm mới, hãy gửi lời chào' : 'Chưa có tin nhắn';
     } else {
-      preview = last.preview;
+      preview = messagePreview(last, c, me, shortName: shortName);
     }
 
     // In a direct chat, a tiny avatar of the other person once they read my last message.

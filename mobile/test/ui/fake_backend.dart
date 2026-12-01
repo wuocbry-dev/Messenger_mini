@@ -33,7 +33,10 @@ AppUser get fakeMe => AppUser.fromJson(meJson);
 /// In-memory backend for widget and screenshot tests, served through
 /// [MockClient] so the real [ApiClient] / [ChatStore] code runs unchanged.
 class FakeBackend {
-  FakeBackend({this.mode = FakeMode.normal, DateTime? now}) : now = now ?? DateTime.now();
+  FakeBackend({this.mode = FakeMode.normal, DateTime? now, this.longHistory = 0}) : now = now ?? DateTime.now();
+
+  /// Extra direct conversation 15 with this many text messages, for paging tests.
+  final int longHistory;
 
   final FakeMode mode;
   final DateTime now;
@@ -79,6 +82,14 @@ class FakeBackend {
   late final List<Map<String, dynamic>> conversations = mode != FakeMode.normal
       ? []
       : [
+          if (longHistory > 0)
+            {
+              'id': 15,
+              'type': 'DIRECT',
+              'title': null,
+              'updatedAt': _at(Duration.zero),
+              'members': [_meMember, _member(2, 'an.nguyen', 'Nguyễn Văn An')],
+            },
           {
             'id': 10,
             'type': 'DIRECT',
@@ -131,6 +142,7 @@ class FakeBackend {
     String type = 'TEXT',
     List<Map<String, dynamic>>? receipts,
     List<Map<String, dynamic>>? attachments,
+    Map<String, dynamic>? call,
   }) =>
       {
         'id': id,
@@ -142,7 +154,18 @@ class FakeBackend {
         'createdAt': _at(ago),
         'receipts': receipts ?? const [],
         'attachments': attachments,
-        'call': null,
+        'call': call,
+      };
+
+  Map<String, dynamic> _call(int caller, String status, {String type = 'VOICE', int? duration, bool group = false, int joined = 2}) => {
+        'callId': caller * 100 + (duration ?? 0),
+        'callType': type,
+        'status': status,
+        'callerId': caller,
+        'startedAt': _at(const Duration(days: 1)),
+        'durationSeconds': duration,
+        'groupCall': group,
+        'joinedCount': joined,
       };
 
   Map<String, dynamic> _read(int userId, Duration ago) =>
@@ -170,12 +193,22 @@ class FakeBackend {
             _msg(101, 10, null, '', const Duration(days: 2), 'An đã tạo cuộc trò chuyện', type: 'SYSTEM'),
           ],
           11: [
-            _msg(210, 11, 3, 'Trần Thị Bình', const Duration(minutes: 40), null,
-                type: 'FILE', attachments: [{'originalName': 'bao-cao-tuan-12.pdf'}]),
+            _msg(210, 11, 3, 'Trần Thị Bình', const Duration(minutes: 40), null, type: 'FILE', attachments: [
+              {'id': 2, 'fileId': 2, 'attachmentType': 'FILE', 'mimeType': 'application/pdf', 'originalName': 'bao-cao-tuan-12-nhom-do-an-mobile.pdf', 'sizeBytes': 1572864},
+            ]),
             _msg(209, 11, 4, 'Lê Hoàng Cường', const Duration(minutes: 41), 'Mọi người xem giúp mình phần API nhé'),
             _msg(208, 11, 4, 'Lê Hoàng Cường', const Duration(minutes: 41, seconds: 10), 'Mình vừa đẩy code lên'),
             _msg(207, 11, 1, 'Trần Minh Anh', const Duration(minutes: 50), 'Chiều nay 3h họp nha cả nhà',
                 receipts: [_read(3, const Duration(minutes: 45)), _read(4, const Duration(minutes: 44))]),
+            _msg(206, 11, 5, 'Phạm Thu Dung', const Duration(hours: 2), null,
+                type: 'CALL', call: _call(5, 'MISSED', group: true)),
+            _msg(205, 11, 5, 'Phạm Thu Dung', const Duration(hours: 2, minutes: 1), 'Ai rảnh gọi nhóm chút không?'),
+            _msg(204, 11, 3, 'Trần Thị Bình', const Duration(hours: 3), null, type: 'IMAGE', attachments: [
+              {'id': 1, 'fileId': 1, 'attachmentType': 'IMAGE', 'mimeType': 'image/jpeg', 'originalName': 'so-do.jpg', 'sizeBytes': 182000},
+            ]),
+            _msg(203, 11, 1, 'Trần Minh Anh', const Duration(days: 1), null,
+                type: 'CALL', call: _call(1, 'ENDED', type: 'VIDEO', duration: 754, group: true, joined: 3)),
+            _msg(202, 11, null, '', const Duration(days: 2), 'Trần Minh Anh đã tạo nhóm "Nhóm đồ án Mobile"', type: 'SYSTEM'),
           ],
           12: [
             _msg(310, 12, 1, 'Trần Minh Anh', const Duration(hours: 2), 'Hẹn mai nhé',
@@ -188,8 +221,14 @@ class FakeBackend {
           ],
           14: [
             _msg(510, 14, 7, 'Nguyễn Hoàng Phương Thảo Nguyên Khang', const Duration(days: 3), null,
-                type: 'CALL', receipts: [_read(1, const Duration(days: 3))]),
+                type: 'CALL', call: _call(7, 'MISSED'), receipts: [_read(1, const Duration(days: 3))]),
           ],
+          if (longHistory > 0)
+            15: [
+              for (var i = longHistory; i >= 1; i--)
+                _msg(1000 + i, 15, i.isEven ? 1 : 2, i.isEven ? 'Trần Minh Anh' : 'Nguyễn Văn An',
+                    Duration(minutes: (longHistory - i) * 3), 'Tin số $i'),
+            ],
         };
 
   /// The conversation as the chat screen receives it.
@@ -231,6 +270,40 @@ class FakeBackend {
       return _json(500, {'code': 'INTERNAL_ERROR', 'message': 'boom'});
     }
     final parts = path.split('/'); // ['', 'api', 'v1', ...]
+    if (req.method == 'POST' && path == '/api/v1/conversations/group') {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      final ids = (body['memberIds'] as List).cast<int>();
+      final created = {
+        'id': 20,
+        'type': 'GROUP',
+        'title': body['title'],
+        'members': [
+          {..._meMember, 'role': 'OWNER'},
+          for (final u in users.where((u) => ids.contains(u['id'])))
+            _member(u['id'] as int, u['username'] as String, u['displayName'] as String),
+        ],
+      };
+      conversations.insert(0, created);
+      return _json(200, created);
+    }
+    if (req.method == 'POST' && parts.length == 6 && parts[3] == 'conversations' && parts[5] == 'members') {
+      final id = int.parse(parts[4]);
+      final conv = conversations.firstWhere((c) => c['id'] == id);
+      final ids = ((jsonDecode(req.body) as Map<String, dynamic>)['userIds'] as List).cast<int>();
+      final members = [...(conv['members'] as List).cast<Map<String, dynamic>>()];
+      for (final u in users.where((u) => ids.contains(u['id']))) {
+        members.add(_member(u['id'] as int, u['username'] as String, u['displayName'] as String));
+      }
+      conv['members'] = members;
+      return _json(200, conv);
+    }
+    if (path == '/api/v1/users/search') {
+      final q = (req.url.queryParameters['q'] ?? '').toLowerCase();
+      return _json(200, [
+        ...users.where((u) => '${u['displayName']} ${u['username']}'.toLowerCase().contains(q)),
+        if ('trần minh anh minhanh'.contains(q)) {...meJson, 'online': true},
+      ]);
+    }
     if (path == '/api/v1/users/me') return _json(200, meJson);
     if (path == '/api/v1/users') return _json(200, users);
     if (path == '/api/v1/conversations') {

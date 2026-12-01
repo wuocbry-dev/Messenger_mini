@@ -19,10 +19,13 @@ import 'package:messenger_mini/features/auth/auth_controller.dart';
 import 'package:messenger_mini/features/auth/auth_pages.dart';
 import 'package:messenger_mini/features/auth/password_pages.dart';
 import 'package:messenger_mini/features/chat/chat_page.dart';
+import 'package:messenger_mini/features/chat/conversation_info_page.dart';
+import 'package:messenger_mini/features/chat/people_picker_page.dart';
 import 'package:messenger_mini/features/home/home_page.dart';
 import 'package:messenger_mini/features/user/edit_profile_page.dart';
 import 'package:messenger_mini/features/user/image_source_picker.dart';
 import 'package:messenger_mini/main.dart';
+import 'package:messenger_mini/shared/ui/ui.dart' show UserTile;
 
 import '../test/ui/harness.dart';
 
@@ -198,6 +201,56 @@ void main() {
         config: config, backend: fake, connected: false);
     emitTyping(app, 11, 3);
     await pumpFrames(tester, frames: 2);
+  });
+
+  shot('44_chat_group_all_types', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, ChatPage(conversation: fake.conversation(11)), config: config, backend: fake);
+    // Scroll up to the calls and the image.
+    final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('Cuộc gọi nhóm thoại bị nhỡ'), 200, scrollable: list);
+    await tester.drag(list, const Offset(0, 220));
+    await pumpFrames(tester);
+  });
+
+  shot('45_chat_group_older', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, ChatPage(conversation: fake.conversation(11)), config: config, backend: fake);
+    final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.textContaining('đã tạo nhóm'), 300, scrollable: list);
+    await pumpFrames(tester);
+  });
+
+  shot('50_new_group_picker', (tester, config) async {
+    await pumpScreen(tester, const HomePage(), config: config);
+    await tester.tap(find.byTooltip('Soạn tin'));
+    await pumpFrames(tester);
+    await tester.tap(find.text('Tạo nhóm mới'));
+    await pumpFrames(tester);
+    await tester.tap(find.widgetWithText(UserTile, 'Nguyễn Văn An'));
+    await tester.tap(find.widgetWithText(UserTile, 'Trần Thị Bình'));
+    await pumpFrames(tester, frames: 20); // let the tap ripples fade
+  });
+
+  shot('51_compose_sheet', (tester, config) async {
+    await pumpScreen(tester, const HomePage(), config: config);
+    await tester.tap(find.byTooltip('Soạn tin'));
+    await pumpFrames(tester);
+  });
+
+  shot('52_info_direct', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, ConversationInfoPage(conversation: fake.conversation(10)), config: config, backend: fake);
+  });
+
+  shot('53_info_group', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, ConversationInfoPage(conversation: fake.conversation(11)), config: config, backend: fake);
+  });
+
+  shot('54_add_members', (tester, config) async {
+    final fake = FakeBackend();
+    await pumpScreen(tester, PeoplePickerPage.addTo(conversation: fake.conversation(11)), config: config, backend: fake);
   });
 
   shot('42_chat_empty', (tester, config) async {

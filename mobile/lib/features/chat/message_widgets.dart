@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
 import '../../shared/ui/ui.dart';
+import 'message_cards.dart';
 
 /// Where a message sits in its run of consecutive messages from one sender
 /// (UI-GUIDE §4.5). Runs break on another sender, a gap of 2 minutes or more,
@@ -47,10 +48,14 @@ class MessageRow extends StatelessWidget {
     this.status,
     this.onTap,
     this.onAvatarError,
+    this.meId,
   });
 
   final ChatMessage message;
   final bool mine;
+
+  /// Viewer, for wording CALL messages ("bị nhỡ" vs "Không trả lời").
+  final int? meId;
   final MessageLayout layout;
   final bool isGroup;
   final String? senderAvatarUrl;
@@ -174,9 +179,34 @@ class MessageRow extends StatelessWidget {
   }
 
   Widget _content(BuildContext context) {
-    final c = context.colors;
     final msg = message;
 
+    if (msg.type == 'CALL' && msg.call != null) {
+      return CallMessageCard(call: msg.call!, meId: meId ?? -1, time: msg.createdAt);
+    }
+    if (msg.type == 'IMAGE' || msg.type == 'FILE') {
+      final caption = msg.content?.trim();
+      final cards = <Widget>[
+        if (msg.attachments.isEmpty)
+          msg.type == 'IMAGE'
+              ? const ImagePlaceholderCard()
+              : FileCard(attachment: Attachment(id: 0, fileId: 0, originalName: 'Tệp đính kèm')),
+        for (final a in msg.attachments) a.isImage ? ImagePlaceholderCard(name: a.originalName) : FileCard(attachment: a),
+      ];
+      return Column(
+        crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < cards.length; i++) ...[
+            if (i > 0) const SizedBox(height: AppSpacing.xxs),
+            cards[i],
+          ],
+          if (caption != null && caption.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xxs),
+            _bubble(context, caption),
+          ],
+        ],
+      );
+    }
     if (msg.type == 'TEXT' && isEmojiOnly(msg.content)) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
@@ -184,6 +214,11 @@ class MessageRow extends StatelessWidget {
       );
     }
 
+    return _bubble(context, msg.content ?? '');
+  }
+
+  Widget _bubble(BuildContext context, String text) {
+    final c = context.colors;
     const big = Radius.circular(AppRadius.xl);
     const small = Radius.circular(AppRadius.bubbleInner);
     final radius = mine
@@ -199,23 +234,10 @@ class MessageRow extends StatelessWidget {
             topLeft: layout.firstInGroup ? big : small,
             bottomLeft: layout.lastInGroup ? big : small,
           );
-
-    final isText = msg.type == 'TEXT';
-    // Images, files and calls get real cards in P4/P5; until then a short label.
-    final bg = isText ? (mine ? c.primary : c.surfaceAlt) : c.surface;
-    final fg = isText ? (mine ? c.onPrimary : c.textPrimary) : c.textSecondary;
-
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: radius,
-        border: isText ? null : Border.all(color: c.border),
-      ),
-      child: Text(
-        msg.preview,
-        style: AppText.body.copyWith(color: fg, fontStyle: isText ? FontStyle.normal : FontStyle.italic),
-      ),
+      decoration: BoxDecoration(color: mine ? c.primary : c.surfaceAlt, borderRadius: radius),
+      child: Text(text, style: AppText.body.copyWith(color: mine ? c.onPrimary : c.textPrimary)),
     );
   }
 }

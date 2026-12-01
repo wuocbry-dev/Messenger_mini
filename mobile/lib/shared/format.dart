@@ -65,6 +65,32 @@ bool isEmojiOnly(String? text) {
 // pattern is covered by test/format_test.dart.
 final _emojiOnly = RegExp(
   // ignore: valid_regexps
-  r'^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})*(?:‍\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})*)*){1,3}$',
+  r'^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*)*){1,3}$',
   unicode: true,
 );
+
+/// "512 B", "2 KB", "1,5 MB" (Vietnamese decimal comma).
+String formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  const units = ['KB', 'MB', 'GB'];
+  var value = bytes / 1024;
+  var unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  final text = value >= 10 || value == value.roundToDouble()
+      ? value.round().toString()
+      : value.toStringAsFixed(1).replaceAll('.', ',');
+  return '$text ${units[unit]}';
+}
+
+/// Keeps the start and the extension of a long file name:
+/// "bao-cao-tong-ket-hoc-ky-1-2026.pdf" → "bao-cao-tong-ke…1-2026.pdf".
+String middleEllipsis(String text, {int max = 28}) {
+  if (text.runes.length <= max) return text;
+  final chars = text.runes.toList();
+  final tail = (max / 3).floor();
+  final head = max - tail - 1;
+  return '${String.fromCharCodes(chars.take(head))}…${String.fromCharCodes(chars.skip(chars.length - tail))}';
+}

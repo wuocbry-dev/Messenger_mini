@@ -5,6 +5,7 @@ import '../../core/models.dart';
 import '../../shared/ui/ui.dart';
 import '../chat/chat_page.dart';
 import '../chat/chat_store.dart';
+import '../chat/people_picker_page.dart';
 import '../settings/settings_tab.dart';
 import 'chats_tab.dart';
 import 'people_tab.dart';
@@ -84,6 +85,17 @@ void openChat(BuildContext context, Conversation conversation) {
   Navigator.of(context).push(MaterialPageRoute(
     builder: (_) => ChangeNotifierProvider.value(value: store, child: ChatPage(conversation: conversation)),
   ));
+}
+
+/// Picks people for a new group, creates it, and opens its chat.
+Future<void> openNewGroup(BuildContext context) async {
+  final store = context.read<ChatStore>();
+  final navigator = Navigator.of(context);
+  final conv = await navigator.push<Conversation>(MaterialPageRoute(
+    builder: (_) => ChangeNotifierProvider.value(value: store, child: const PeoplePickerPage.newGroup()),
+  ));
+  if (conv == null || !context.mounted) return;
+  openChat(context, conv);
 }
 
 /// Opens (or creates) the direct chat with [user] and pushes it.

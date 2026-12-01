@@ -11,7 +11,7 @@ Trạng thái hợp lệ: `Chưa làm` · `Đang làm` · `Xong`
 | P0 | [P0-nen-tang.md](P0-nen-tang.md) | Xong | 2026-12-01 | Thêm client Flutter Android bản v1 và lộ trình mobile |
 | P1 | [P1-giao-dien-nen.md](P1-giao-dien-nen.md) | Xong | 2026-12-01 | Làm lại giao diện app mobile theo design system mới |
 | P2 | [P2-tai-khoan.md](P2-tai-khoan.md) | Xong | 2026-12-01 | Thêm quên mật khẩu, sửa hồ sơ và ảnh đại diện cho app mobile |
-| P3 | [P3-chat-day-du.md](P3-chat-day-du.md) | Chưa làm | | |
+| P3 | [P3-chat-day-du.md](P3-chat-day-du.md) | Xong | 2026-12-01 | Thêm chat nhóm, thông tin hội thoại và tin cuộc gọi cho app mobile |
 | P4 | [P4-anh-va-file.md](P4-anh-va-file.md) | Chưa làm | | |
 | P5 | [P5-goi-1-1.md](P5-goi-1-1.md) | Chưa làm | | |
 | P6 | [P6-goi-nhom.md](P6-goi-nhom.md) | Chưa làm | | |
@@ -132,7 +132,38 @@ Mỗi bước có một mục bên dưới. Agent ghi lại:
   - Hộp thoại đổi tên ở Cài đặt đã bỏ, thay bằng màn Sửa hồ sơ.
 
 ### P3
-_Chưa bắt đầu._
+- **Bắt đầu:** 2026-12-01
+- **Đã xong:** 1, 2, 3, 4, 5, 6, 7, 8, giao diện, test, README
+- **Đang dở:** Không.
+- **Kết quả kiểm tra:** `flutter analyze`: No issues found. `flutter test`: 240 passed (thêm
+  `test/chat_text_test.dart` — 55 test call/tên/typing/preview/gộp trang — và `test/ui/chat_full_test.dart`).
+  `flutter test screenshot_test --update-goldens`: 62 ảnh. `flutter build apk --debug`: thành công.
+  Đã cài APK lên emulator-5554 và mở app.
+- **Soát giao diện:** Đã chụp và mở xem: chat nhóm (file, ảnh, CALL nhỡ / CALL nhóm video có thời lượng,
+  SYSTEM, typing, mất kết nối), sheet Soạn tin, Tạo nhóm (đã chọn 2 người), Thêm người (thành viên bị khóa),
+  Thông tin 1-1 và nhóm, danh sách hội thoại (preview cuộc gọi theo người xem). Đã sửa sau khi xem ảnh:
+  - Tên file trong thẻ bị cắt cuối làm mất đuôi `.pdf` → cắt giữa theo bề rộng thật của thẻ.
+  - Ảnh màn chọn người dính hiệu ứng chạm → harness chờ lâu hơn trước khi chụp.
+  Ngoài ra: regex emoji trong `format.dart` chứa ký tự vô hình (U+FE0F, U+200D) từ P1 → đổi lại thành escape.
+- **Cần thử tay:**
+  - Tạo nhóm 3 người trên app, chat qua lại với bản web (tên người gửi, avatar cuối nhóm, typing nhiều người).
+  - Thêm người vào nhóm từ màn Thông tin; người mới thấy nhóm trên web.
+  - Cuộn lên trong hội thoại dài (> 30 tin) để tải tin cũ, trong lúc người kia đang nhắn: không trùng, không nhảy.
+  - Gọi từ web (nhỡ / có nghe) rồi xem thẻ cuộc gọi trên app ở cả hai phía.
+- **Ghi chú cho bước sau:**
+  - `lib/features/chat/chat_text.dart`: `describeCallMessage` / `callPreview` (port `callMessage.ts`),
+    `typingLabel`, `messagePreview`, `mergeNewestFirst` (gộp trang + STOMP, khử trùng theo id).
+  - `message_cards.dart`: `CallMessageCard` (nút "Gọi lại" đang `onCallBack: null` — P5 nối vào),
+    `ImagePlaceholderCard`, `FileCard` (nút tải `onDownload: null` — P4 nối vào). P4 thay
+    `ImagePlaceholderCard` bằng ảnh thật trong `MessageRow._content`.
+  - Model: `ChatMessage.call` (`MessageCall`), `ChatMessage.attachments` (`Attachment`), `Member.isOwner`.
+  - `ChatStore`: `createGroup`, `addMembers`, `refreshConversation`, `upsertConversation`, `searchUsers`.
+  - Màn: `PeoplePickerPage.newGroup()` / `.addTo(conversation)`, `ConversationInfoPage` (nút Gọi thoại/video
+    đang tắt — P5; mục "Ảnh và file đã chia sẻ" là placeholder — P4), `openNewGroup(context)` ở `home_page.dart`.
+    Header chat: chạm tên hoặc ⓘ mở Thông tin; P5 thêm nút gọi vào `actions` của AppBar chat.
+  - Fake backend test: hội thoại 11 có đủ loại tin; `FakeBackend(longHistory: n)` tạo hội thoại 15 để test
+    phân trang; có `/conversations/group`, `/members`, `/users/search`.
+  - `ChatPage.debugMessageCount` (@visibleForTesting) để kiểm tra khử trùng.
 
 ### P4
 _Chưa bắt đầu._

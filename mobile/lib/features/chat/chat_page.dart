@@ -8,6 +8,8 @@ import '../../core/models.dart';
 import '../../core/realtime.dart';
 import '../../shared/ui/ui.dart';
 import 'chat_store.dart';
+import 'chat_text.dart';
+import 'conversation_info_page.dart';
 import 'conversation_avatar.dart';
 import 'message_widgets.dart';
 
@@ -35,7 +37,7 @@ class _ChatPageState extends State<ChatPage> {
   final List<StreamSubscription<dynamic>> _subs = [];
 
   /// Newest first, matching the API order and the reversed list view.
-  final List<ChatMessage> _messages = [];
+  List<ChatMessage> _messages = [];
   int _page = 0;
   bool _hasNext = false;
   bool _loading = true;
@@ -53,6 +55,10 @@ class _ChatPageState extends State<ChatPage> {
 
   bool _typingSent = false;
   Timer? _typingTimer;
+
+  /// For tests: messages held in memory.
+  @visibleForTesting
+  int get debugMessageCount => _messages.length;
 
   int get _convId => widget.conversation.id;
   int get _meId => _store.meId;
@@ -89,15 +95,10 @@ class _ChatPageState extends State<ChatPage> {
       final page = await _fetch(0);
       if (!mounted) return;
       setState(() {
-        // Keep anything that arrived live and is not in the page yet.
-        final ids = page.messages.map((m) => m.id).toSet();
-        final extra = _messages.where((m) => !ids.contains(m.id) && m.createdAt.isAfter(page.oldest));
-        _messages
-          ..retainWhere((_) => false)
-          ..addAll([...extra, ...page.messages])
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        _page = 0;
-        _hasNext = page.hasNext;
+        // On a reconnect this refreshes the newest page and keeps older pages
+        // already loaded; anything that arrived live stays, deduped by id.
+        _messages = mergeNewestFirst(_messages, page.messages);
+        if (_page == 0) _hasNext = page.hasNext;
         _loading = false;
         _error = null;
       });
@@ -132,8 +133,10 @@ class _ChatPageState extends State<ChatPage> {
       final page = await _fetch(_page + 1);
       if (!mounted) return;
       setState(() {
-        final ids = _messages.map((m) => m.id).toSet();
-        _messages.addAll(page.messages.where((m) => !ids.contains(m.id)));
+        // Rows that slid onto this page because newer messages arrived are
+        // already on screen; the merge drops them. The list is reversed, so
+        // adding older rows at its end keeps the scroll position.
+        _messages = mergeNewestFirst(_messages, page.messages);
         _page += 1;
         _hasNext = page.hasNext;
       });
@@ -154,7 +157,7 @@ class _ChatPageState extends State<ChatPage> {
   void _onIncoming(ChatMessage msg) {
     if (_messages.any((m) => m.id == msg.id)) return;
     setState(() {
-      _messages.insert(0, msg);
+      _messages = mergeNewestFirst(_messages, [msg]);
       _fresh.add(msg.id);
       if (_showJump && msg.senderId != _meId) _newWhileAway++;
     });
@@ -222,6 +225,15 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _openInfo(Conversation conv) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ChangeNotifierProvider.value(
+        value: _store,
+        child: ConversationInfoPage(conversation: conv),
+      ),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = context.watch<ChatStore>();
@@ -233,7 +245,24 @@ class _ChatPageState extends State<ChatPage> {
         // Hug the back button; keep the page margin when there is none.
         titleSpacing: Navigator.of(context).canPop() ? 0 : AppSpacing.screen,
         toolbarHeight: 64,
-        title: _Header(conversation: conv),
+        title: Semantics(
+          button: true,
+          label: 'Thông tin cuộc trò chuyện',
+          child: InkWell(
+            onTap: () => _openInfo(conv),
+            borderRadius: AppRadius.mdAll,
+            child: _Header(conversation: conv),
+          ),
+        ),
+        actions: [
+          AppIconButton(
+            icon: Icons.info_outline_rounded,
+            tooltip: 'Thông tin cuộc trò chuyện',
+            color: c.primary,
+            onPressed: () => _openInfo(conv),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+        ],
       ),
       body: Column(
         children: [
@@ -325,6 +354,7 @@ class _ChatPageState extends State<ChatPage> {
           senderAvatarUrl: conv.members.where((m) => m.userId == msg.senderId).firstOrNull?.avatarUrl,
           showTime: _timeShown.contains(msg.id),
           status: i == myLatest ? _statusFor(msg, conv) : null,
+          meId: _meId,
           onAvatarError: store.avatarFailed,
           onTap: () => setState(() {
             if (!_timeShown.remove(msg.id)) _timeShown.add(msg.id);
@@ -357,8 +387,6 @@ class _Page {
 
   final List<ChatMessage> messages;
   final bool hasNext;
-
-  DateTime get oldest => messages.isEmpty ? DateTime.fromMillisecondsSinceEpoch(0) : messages.last.createdAt;
 }
 
 /// Avatar 40 + name + presence / typing line.
@@ -380,7 +408,10 @@ class _Header extends StatelessWidget {
     Color statusColor = c.textSecondary;
     if (typingIds.isNotEmpty) {
       status = conv.isGroup
-          ? '${conv.members.where((m) => typingIds.contains(m.userId)).map((m) => shortName(m.displayName)).join(', ')} đang soạn tin…'
+          ? typingLabel([
+              for (final m in conv.members)
+                if (typingIds.contains(m.userId)) shortName(m.displayName),
+            ])
           : 'Đang soạn tin…';
       statusColor = c.primary;
     } else if (other != null) {

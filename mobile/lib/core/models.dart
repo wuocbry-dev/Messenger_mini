@@ -81,6 +81,8 @@ class Member {
     this.role,
   });
 
+  bool get isOwner => role == 'OWNER';
+
   final int userId;
   final String username;
   final String displayName;
@@ -164,6 +166,88 @@ class Receipt {
       );
 }
 
+/// `MessageCallResponse`: the call a CALL message records.
+class MessageCall {
+  MessageCall({
+    required this.callId,
+    required this.callType,
+    required this.status,
+    required this.callerId,
+    this.startedAt,
+    this.answeredAt,
+    this.endedAt,
+    this.durationSeconds,
+    this.groupCall = false,
+    this.joinedCount = 0,
+  });
+
+  final int callId;
+
+  /// `VOICE` or `VIDEO`.
+  final String callType;
+
+  /// `ENDED`, `MISSED`, `CANCELLED`, `REJECTED`, `FAILED` (or a live state).
+  final String status;
+  final int callerId;
+  final DateTime? startedAt;
+  final DateTime? answeredAt;
+  final DateTime? endedAt;
+
+  /// Talk time; null when nobody answered.
+  final int? durationSeconds;
+  final bool groupCall;
+
+  /// People who actually joined, the caller included.
+  final int joinedCount;
+
+  bool get video => callType == 'VIDEO';
+
+  factory MessageCall.fromJson(Map<String, dynamic> j) => MessageCall(
+        callId: _int(j['callId']),
+        callType: j['callType'] as String? ?? 'VOICE',
+        status: j['status'] as String? ?? 'FAILED',
+        callerId: _int(j['callerId']),
+        startedAt: parseDate(j['startedAt']),
+        answeredAt: parseDate(j['answeredAt']),
+        endedAt: parseDate(j['endedAt']),
+        durationSeconds: _intOrNull(j['durationSeconds']),
+        groupCall: j['groupCall'] as bool? ?? false,
+        joinedCount: _intOrNull(j['joinedCount']) ?? 0,
+      );
+}
+
+/// `MessageAttachmentResponse`.
+class Attachment {
+  Attachment({
+    required this.id,
+    required this.fileId,
+    required this.originalName,
+    this.attachmentType,
+    this.mimeType,
+    this.sizeBytes,
+  });
+
+  final int id;
+  final int fileId;
+  final String originalName;
+
+  /// `IMAGE` or `FILE`.
+  final String? attachmentType;
+  final String? mimeType;
+  final int? sizeBytes;
+
+  bool get isImage => attachmentType == 'IMAGE' || (mimeType?.startsWith('image/') ?? false);
+
+  factory Attachment.fromJson(Map<String, dynamic> j) => Attachment(
+        id: _intOrNull(j['id']) ?? 0,
+        fileId: _intOrNull(j['fileId']) ?? 0,
+        originalName: j['originalName'] as String? ?? 'Tệp',
+        attachmentType: j['attachmentType'] as String?,
+        mimeType: j['mimeType'] as String?,
+        sizeBytes: _intOrNull(j['sizeBytes']),
+      );
+}
+
 /// `MessageResponse`.
 class ChatMessage {
   ChatMessage({
@@ -175,20 +259,28 @@ class ChatMessage {
     this.content,
     required this.createdAt,
     required this.receipts,
-    this.attachmentNames = const [],
+    this.attachments = const [],
+    this.call,
   });
 
   final int id;
   final int conversationId;
   final int? senderId;
   final String senderDisplayName;
+
+  /// `TEXT`, `IMAGE`, `FILE`, `CALL` or `SYSTEM`.
   final String type;
   final String? content;
   final DateTime createdAt;
 
   /// Keyed by recipient user id; updated in place by realtime receipt events.
   final Map<int, Receipt> receipts;
-  final List<String> attachmentNames;
+  final List<Attachment> attachments;
+
+  /// Set on CALL messages.
+  final MessageCall? call;
+
+  List<String> get attachmentNames => attachments.map((a) => a.originalName).toList();
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) {
     final receipts = <int, Receipt>{};
@@ -196,6 +288,7 @@ class ChatMessage {
       final receipt = Receipt.fromJson(r as Map<String, dynamic>);
       receipts[receipt.userId] = receipt;
     }
+    final call = j['call'];
     return ChatMessage(
       id: _int(j['id']),
       conversationId: _int(j['conversationId']),
@@ -205,13 +298,15 @@ class ChatMessage {
       content: j['content'] as String?,
       createdAt: parseDate(j['createdAt']) ?? DateTime.now(),
       receipts: receipts,
-      attachmentNames: ((j['attachments'] as List?) ?? const [])
-          .map((a) => (a as Map<String, dynamic>)['originalName'] as String? ?? 'Tệp')
+      attachments: ((j['attachments'] as List?) ?? const [])
+          .map((a) => Attachment.fromJson(a as Map<String, dynamic>))
           .toList(),
+      call: call is Map<String, dynamic> ? MessageCall.fromJson(call) : null,
     );
   }
 
-  /// Short text for previews and for message types the app does not render yet.
+  /// Short text for previews when the viewer does not matter. CALL messages
+  /// are worded per viewer by `callPreview` in the chat feature.
   String get preview {
     switch (type) {
       case 'IMAGE':
@@ -219,7 +314,7 @@ class ChatMessage {
       case 'FILE':
         return '📎 ${attachmentNames.isNotEmpty ? attachmentNames.first : 'Tệp đính kèm'}';
       case 'CALL':
-        return '📞 Cuộc gọi thoại';
+        return call?.video == true ? '📹 Cuộc gọi video' : '📞 Cuộc gọi thoại';
       default:
         return content ?? '';
     }
