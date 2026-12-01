@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.team503.messenger_mini"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android needs SDK 37 to compile against (targetSdk stays Flutter's).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

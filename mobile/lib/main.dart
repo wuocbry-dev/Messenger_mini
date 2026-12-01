@@ -5,6 +5,11 @@ import 'core/api_client.dart';
 import 'core/realtime.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/auth_pages.dart';
+import 'features/call/call_api.dart';
+import 'features/call/call_controller.dart';
+import 'features/call/call_device.dart';
+import 'features/call/call_media.dart';
+import 'features/call/call_screens.dart';
 import 'features/chat/chat_store.dart';
 import 'features/file/media_repository.dart';
 import 'features/file/upload_service.dart';
@@ -18,6 +23,19 @@ Future<void> main() async {
   final theme = await ThemeController.load();
   final api = ApiClient();
   final realtime = RealtimeService(api);
+  final auth = AuthController(api, realtime);
+  final calls = CallController(api: CallApi(api), realtime: realtime, media: AgoraCallMedia(), ringer: NativeRinger());
+  // Calls follow the session: listen after sign-in, hang up on sign-out.
+  void syncCalls() {
+    final me = auth.me;
+    if (auth.status == AuthStatus.signedIn && me != null) {
+      calls.attach(me.id);
+    } else if (auth.status == AuthStatus.signedOut) {
+      calls.detach();
+    }
+  }
+
+  auth.addListener(syncCalls);
   runApp(
     MultiProvider(
       providers: [
@@ -26,15 +44,26 @@ Future<void> main() async {
         Provider.value(value: UploadService(api)),
         ChangeNotifierProvider(create: (_) => MediaRepository(api)),
         ChangeNotifierProvider.value(value: theme),
-        ChangeNotifierProvider(create: (_) => AuthController(api, realtime)..init()),
+        ChangeNotifierProvider.value(value: auth..init()),
+        Provider<CallApi>.value(value: calls.api),
+        Provider<CallMedia>.value(value: calls.media),
+        Provider<CallPermissions>.value(value: DeviceCallPermissions()),
+        ChangeNotifierProvider.value(value: calls),
       ],
       child: const MessengerMiniApp(),
     ),
   );
 }
 
-class MessengerMiniApp extends StatelessWidget {
+class MessengerMiniApp extends StatefulWidget {
   const MessengerMiniApp({super.key});
+
+  @override
+  State<MessengerMiniApp> createState() => _MessengerMiniAppState();
+}
+
+class _MessengerMiniAppState extends State<MessengerMiniApp> {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +73,9 @@ class MessengerMiniApp extends StatelessWidget {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: context.watch<ThemeController>().mode,
+      scaffoldMessengerKey: _messenger,
+      // Calls sit above the Navigator so they survive moving between screens.
+      builder: (context, child) => CallOverlay(messengerKey: _messenger, child: child!),
       home: const AuthGate(),
     );
   }

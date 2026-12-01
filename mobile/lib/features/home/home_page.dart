@@ -6,11 +6,12 @@ import '../../shared/ui/ui.dart';
 import '../chat/chat_page.dart';
 import '../chat/chat_store.dart';
 import '../chat/people_picker_page.dart';
+import '../call/calls_tab.dart';
 import '../settings/settings_tab.dart';
 import 'chats_tab.dart';
 import 'people_tab.dart';
 
-/// Signed-in shell (UI-GUIDE §4.2): Chats · People · Settings, each tab with
+/// Signed-in shell (UI-GUIDE §4.2): Chats · People · Calls · Settings, each tab with
 /// its own header, kept alive in an [IndexedStack].
 class HomePage extends StatefulWidget {
   const HomePage({super.key, this.initialTab = 0});
@@ -37,6 +38,7 @@ class _HomePageState extends State<HomePage> {
           children: [
             ChatsTab(onFindPeople: () => _go(1)),
             const PeopleTab(),
+            const CallsTab(),
             const SettingsTab(),
           ],
         ),
@@ -65,6 +67,11 @@ class _HomePageState extends State<HomePage> {
               icon: Icon(Icons.people_outline_rounded),
               selectedIcon: Icon(Icons.people_rounded),
               label: 'Mọi người',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.call_outlined),
+              selectedIcon: Icon(Icons.call_rounded),
+              label: 'Cuộc gọi',
             ),
             const NavigationDestination(
               icon: Icon(Icons.settings_outlined),

@@ -241,6 +241,55 @@ class FakeBackend {
             ],
         };
 
+  /// Calls `GET /calls/active` reports as still ringing for me.
+  List<Map<String, dynamic>> ringingCalls = [];
+
+  Map<String, dynamic> _person(int id) {
+    final u = id == 1 ? meJson : users.firstWhere((u) => u['id'] == id, orElse: () => _user(id, 'u$id', 'Người $id'));
+    return {'userId': id, 'username': u['username'], 'displayName': u['displayName'], 'avatarUrl': null};
+  }
+
+  /// A call between [caller] and [callee] in conversation 10 (or [conversation]).
+  Map<String, dynamic> callJson(
+    int id, {
+    required int caller,
+    required int callee,
+    bool video = false,
+    String status = 'RINGING',
+    Duration ago = Duration.zero,
+    Duration? talk,
+    int conversation = 10,
+    String calleeState = 'INVITED',
+  }) =>
+      {
+        'id': id,
+        'conversationId': conversation,
+        'callerId': caller,
+        'calleeId': callee,
+        'callType': video ? 'VIDEO' : 'VOICE',
+        'status': status,
+        'agoraChannelName': 'call-$conversation-test',
+        'startedAt': _at(ago),
+        'answeredAt': talk == null ? null : _at(ago - const Duration(seconds: 5)),
+        'endedAt': talk == null ? (status == 'RINGING' ? null : _at(ago - const Duration(seconds: 45))) : _at(ago - const Duration(seconds: 5) - talk),
+        'groupCall': false,
+        'participants': [
+          {..._person(caller), 'state': 'JOINED'},
+          {..._person(callee), 'state': calleeState},
+        ],
+      };
+
+  /// `GET /calls`, newest first.
+  late List<Map<String, dynamic>> callHistory = mode != FakeMode.normal
+      ? []
+      : [
+          callJson(61, caller: 2, callee: 1, status: 'MISSED', ago: const Duration(minutes: 20), calleeState: 'MISSED'),
+          callJson(60, caller: 1, callee: 4, video: true, status: 'ENDED', ago: const Duration(hours: 2), talk: const Duration(minutes: 12, seconds: 34), calleeState: 'LEFT'),
+          callJson(59, caller: 1, callee: 3, status: 'MISSED', ago: const Duration(days: 1, hours: 3), calleeState: 'MISSED'),
+          callJson(58, caller: 5, callee: 1, video: true, status: 'ENDED', ago: const Duration(days: 1, hours: 5), talk: const Duration(seconds: 45), calleeState: 'LEFT'),
+          callJson(57, caller: 7, callee: 1, status: 'REJECTED', ago: const Duration(days: 4), calleeState: 'DECLINED'),
+        ];
+
   /// The conversation as the chat screen receives it.
   Conversation conversation(int id) =>
       Conversation.fromJson(conversations.firstWhere((c) => c['id'] == id));
@@ -300,6 +349,24 @@ class FakeBackend {
     }
     if (mode == FakeMode.error && req.method == 'GET' && path != '/api/v1/users/me') {
       return _json(500, {'code': 'INTERNAL_ERROR', 'message': 'boom'});
+    }
+    // ── Calls ──
+    if (path == '/api/v1/calls/active') return _json(200, {'ringing': ringingCalls, 'joinable': []});
+    if (req.method == 'GET' && path == '/api/v1/calls') {
+      return _json(200, {'calls': callHistory, 'page': 0, 'size': 50, 'totalElements': callHistory.length, 'totalPages': 1, 'hasNext': false});
+    }
+    if (req.method == 'POST' && path == '/api/v1/calls') {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      return _json(200, callJson(77, caller: 1, callee: body['calleeId'] as int, video: body['callType'] == 'VIDEO'));
+    }
+    if (req.method == 'POST' && parts.length == 6 && parts[3] == 'calls') {
+      final id = int.parse(parts[4]);
+      final action = parts[5];
+      if (action == 'token') {
+        return _json(200, {'callId': id, 'agoraChannelName': 'call-10-test', 'token': '007test', 'appId': 'app', 'uid': 1, 'expiresInSeconds': 600});
+      }
+      final status = {'accept': 'ACCEPTED', 'reject': 'REJECTED', 'cancel': 'CANCELLED', 'end': 'ENDED', 'video': 'ACCEPTED'}[action] ?? 'RINGING';
+      return _json(200, {...callJson(id, caller: id == 77 ? 1 : 2, callee: id == 77 ? 2 : 1), 'status': status});
     }
     if (req.method == 'POST' && path == '/api/v1/conversations/group') {
       final body = jsonDecode(req.body) as Map<String, dynamic>;

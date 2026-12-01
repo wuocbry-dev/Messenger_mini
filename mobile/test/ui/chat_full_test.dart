@@ -122,10 +122,10 @@ void main() {
       expect(find.text('Trần Minh Anh (Bạn)'), findsOneWidget);
     });
 
-    testWidgets('call buttons are shown but disabled until P5', (tester) async {
+    testWidgets('direct chats can call from the info page; groups wait for P6', (tester) async {
       await pumpInfo(tester, screenConfigs[1], 10);
-      expect(find.bySemanticsLabel('Gọi thoại, sắp có'), findsOneWidget);
-      expect(find.bySemanticsLabel('Gọi video, sắp có'), findsOneWidget);
+      expect(find.bySemanticsLabel('Gọi thoại'), findsOneWidget);
+      expect(find.bySemanticsLabel('Gọi video'), findsOneWidget);
     });
 
     testWidgets('adding people: members are locked, the new one is sent', (tester) async {

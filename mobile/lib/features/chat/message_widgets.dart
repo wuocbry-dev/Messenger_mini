@@ -50,10 +50,14 @@ class MessageRow extends StatelessWidget {
     this.onTap,
     this.onAvatarError,
     this.meId,
+    this.onCallBack,
   });
 
   final ChatMessage message;
   final bool mine;
+
+  /// "Gọi lại" on CALL cards; null keeps it disabled.
+  final VoidCallback? onCallBack;
 
   /// Viewer, for wording CALL messages ("bị nhỡ" vs "Không trả lời").
   final int? meId;
@@ -183,7 +187,7 @@ class MessageRow extends StatelessWidget {
     final msg = message;
 
     if (msg.type == 'CALL' && msg.call != null) {
-      return CallMessageCard(call: msg.call!, meId: meId ?? -1, time: msg.createdAt);
+      return CallMessageCard(call: msg.call!, meId: meId ?? -1, time: msg.createdAt, onCallBack: onCallBack);
     }
     if (msg.type == 'IMAGE' || msg.type == 'FILE') {
       final caption = msg.content?.trim();

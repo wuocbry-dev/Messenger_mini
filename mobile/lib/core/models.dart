@@ -386,3 +386,133 @@ class ReceiptEvent {
         readAt: parseDate(j['readAt']),
       );
 }
+
+/// `CallParticipantResponse`: one person in a call.
+class CallParticipant {
+  CallParticipant({required this.userId, required this.displayName, this.username = '', this.avatarUrl, this.state = 'INVITED'});
+
+  final int userId;
+  final String username;
+  final String displayName;
+  final String? avatarUrl;
+
+  /// `INVITED`, `JOINED`, `DECLINED`, `LEFT` or `MISSED`.
+  final String state;
+
+  factory CallParticipant.fromJson(Map<String, dynamic> j) => CallParticipant(
+        userId: _int(j['userId']),
+        username: j['username'] as String? ?? '',
+        displayName: j['displayName'] as String? ?? '',
+        avatarUrl: j['avatarUrl'] as String?,
+        state: j['state'] as String? ?? 'INVITED',
+      );
+}
+
+/// A call as the backend describes it: both the realtime `CallEvent`
+/// (`callId`, `type`, `actorId`) and the REST `CallResponse` (`id`) parse here.
+class CallInfo {
+  CallInfo({
+    required this.callId,
+    required this.conversationId,
+    required this.callerId,
+    required this.callType,
+    required this.status,
+    this.type,
+    this.calleeId,
+    this.actorId,
+    this.agoraChannelName,
+    this.startedAt,
+    this.answeredAt,
+    this.endedAt,
+    this.endReason,
+    this.groupCall = false,
+    this.participants = const [],
+  });
+
+  final int callId;
+  final int conversationId;
+  final int callerId;
+  final int? calleeId;
+
+  /// Who caused the event (realtime only).
+  final int? actorId;
+
+  /// Event type (realtime only): `INCOMING`, `ACCEPTED`, `REJECTED`, ...
+  final String? type;
+
+  /// `VOICE` or `VIDEO`.
+  final String callType;
+
+  /// `RINGING`, `ACCEPTED`, `ENDED`, `MISSED`, `CANCELLED`, `REJECTED`, `FAILED`.
+  final String status;
+  final String? agoraChannelName;
+  final DateTime? startedAt;
+  final DateTime? answeredAt;
+  final DateTime? endedAt;
+  final String? endReason;
+  final bool groupCall;
+  final List<CallParticipant> participants;
+
+  bool get video => callType == 'VIDEO';
+
+  static const terminalStatuses = {'ENDED', 'MISSED', 'CANCELLED', 'REJECTED', 'FAILED'};
+  bool get isTerminal => terminalStatuses.contains(status);
+
+  CallParticipant? participant(int userId) {
+    for (final p in participants) {
+      if (p.userId == userId) return p;
+    }
+    return null;
+  }
+
+  /// The other person in a 1-to-1 call, seen from [meId].
+  CallParticipant? other(int meId) {
+    for (final p in participants) {
+      if (p.userId != meId) return p;
+    }
+    return null;
+  }
+
+  /// Talk time, when the call was answered and has ended.
+  Duration? get talkTime =>
+      answeredAt != null && endedAt != null ? endedAt!.difference(answeredAt!) : null;
+
+  factory CallInfo.fromJson(Map<String, dynamic> j) => CallInfo(
+        callId: _int(j['callId'] ?? j['id']),
+        conversationId: _int(j['conversationId']),
+        callerId: _int(j['callerId']),
+        calleeId: _intOrNull(j['calleeId']),
+        actorId: _intOrNull(j['actorId']),
+        type: j['type'] as String?,
+        callType: j['callType'] as String? ?? 'VOICE',
+        status: j['status'] as String? ?? 'RINGING',
+        agoraChannelName: j['agoraChannelName'] as String?,
+        startedAt: parseDate(j['startedAt']),
+        answeredAt: parseDate(j['answeredAt']),
+        endedAt: parseDate(j['endedAt']),
+        endReason: j['endReason'] as String?,
+        groupCall: j['groupCall'] as bool? ?? false,
+        participants: ((j['participants'] as List?) ?? const [])
+            .map((p) => CallParticipant.fromJson(p as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+/// `CallTokenResponse`: a short-lived Agora token. Never stored.
+class CallToken {
+  CallToken({required this.channelName, required this.token, required this.appId, required this.uid, this.expiresInSeconds = 0});
+
+  final String channelName;
+  final String token;
+  final String appId;
+  final int uid;
+  final int expiresInSeconds;
+
+  factory CallToken.fromJson(Map<String, dynamic> j) => CallToken(
+        channelName: j['agoraChannelName'] as String,
+        token: j['token'] as String,
+        appId: j['appId'] as String,
+        uid: _int(j['uid']),
+        expiresInSeconds: _intOrNull(j['expiresInSeconds']) ?? 0,
+      );
+}

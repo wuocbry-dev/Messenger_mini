@@ -157,7 +157,7 @@ void main() {
 
   group('Cài đặt', () {
     screenTest('thẻ hồ sơ và các nhóm', (tester, config) async {
-      await pumpScreen(tester, const HomePage(initialTab: 2), config: config);
+      await pumpScreen(tester, const HomePage(initialTab: 3), config: config);
       expect(find.text('Trần Minh Anh'), findsOneWidget);
       expect(find.text('@minhanh'), findsOneWidget);
       expect(find.text('Giao diện'), findsOneWidget);
@@ -166,7 +166,7 @@ void main() {
     });
 
     screenTest('chọn giao diện', (tester, config) async {
-      final app = await pumpScreen(tester, const HomePage(initialTab: 2), config: config);
+      final app = await pumpScreen(tester, const HomePage(initialTab: 3), config: config);
       await tester.tap(find.text('Giao diện'));
       await pumpFrames(tester);
       expect(find.text('Theo hệ thống'), findsWidgets);
@@ -176,7 +176,7 @@ void main() {
     });
 
     screenTest('xác nhận đăng xuất', (tester, config) async {
-      final app = await pumpScreen(tester, const HomePage(initialTab: 2), config: config);
+      final app = await pumpScreen(tester, const HomePage(initialTab: 3), config: config);
       await tester.scrollUntilVisible(find.text('Đăng xuất'), 100, scrollable: find.byType(Scrollable).last);
       await tester.tap(find.text('Đăng xuất'));
       await pumpFrames(tester);
@@ -187,7 +187,7 @@ void main() {
     });
 
     screenTest('nhóm Tài khoản có Sửa hồ sơ và Đổi mật khẩu', (tester, config) async {
-      await pumpScreen(tester, const HomePage(initialTab: 2), config: config);
+      await pumpScreen(tester, const HomePage(initialTab: 3), config: config);
       expect(find.text('Sửa hồ sơ'), findsOneWidget);
       expect(find.text('Đổi mật khẩu'), findsOneWidget);
       await tester.tap(find.text('Trần Minh Anh'));
@@ -254,10 +254,13 @@ void main() {
     testWidgets('chạm bong bóng để hiện giờ', (tester) async {
       await pumpChat(tester, screenConfigs[1]);
       expect(find.text('Phần màn chat tới đâu rồi?'), findsOneWidget);
-      final before = find.textContaining(RegExp(r'^\d\d:\d\d$')).evaluate().length;
+      // "14:05", or "14:05 · 01/12/2026" when the message is from another day
+      // (the fixtures are relative to now, e.g. just after midnight).
+      final times = find.textContaining(RegExp(r'^\d\d:\d\d( · \d\d/\d\d/\d{4})?$'));
+      final before = times.evaluate().length;
       await tester.tap(find.text('Phần màn chat tới đâu rồi?'));
       await tester.pump();
-      expect(find.textContaining(RegExp(r'^\d\d:\d\d$')).evaluate().length, before + 1);
+      expect(times.evaluate().length, before + 1);
     });
 
     testWidgets('nút gửi chỉ bật khi có chữ', (tester) async {

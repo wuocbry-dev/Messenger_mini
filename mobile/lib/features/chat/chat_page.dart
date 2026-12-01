@@ -9,6 +9,7 @@ import '../../core/realtime.dart';
 import '../../shared/ui/ui.dart';
 import '../file/upload_service.dart';
 import '../user/image_source_picker.dart';
+import '../call/call_screens.dart';
 import 'attachment_picker.dart';
 import 'attachment_sender.dart';
 import 'attachment_widgets.dart';
@@ -282,6 +283,12 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _call(Conversation conv, {required bool video}) {
+    final other = conv.otherMember(_meId);
+    if (other == null) return;
+    startCallFlow(context, conversationId: conv.id, calleeId: other.userId, video: video);
+  }
+
   void _openInfo(Conversation conv) {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ChangeNotifierProvider.value(
@@ -312,6 +319,21 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
         actions: [
+          // Group calls come with P6.
+          if (!conv.isGroup && conv.otherMember(_meId) != null) ...[
+            AppIconButton(
+              icon: Icons.call_rounded,
+              tooltip: 'Gọi thoại',
+              color: c.primary,
+              onPressed: () => _call(conv, video: false),
+            ),
+            AppIconButton(
+              icon: Icons.videocam_rounded,
+              tooltip: 'Gọi video',
+              color: c.primary,
+              onPressed: () => _call(conv, video: true),
+            ),
+          ],
           AppIconButton(
             icon: Icons.info_outline_rounded,
             tooltip: 'Thông tin cuộc trò chuyện',
@@ -430,6 +452,7 @@ class _ChatPageState extends State<ChatPage> {
           showTime: _timeShown.contains(msg.id),
           status: i == myLatest ? _statusFor(msg, conv) : null,
           meId: _meId,
+          onCallBack: msg.call == null || conv.isGroup ? null : () => _call(conv, video: msg.call!.video),
           onAvatarError: store.avatarFailed,
           onTap: () => setState(() {
             if (!_timeShown.remove(msg.id)) _timeShown.add(msg.id);

@@ -4,6 +4,16 @@
     <!-- Taking a profile photo. The gallery uses the system photo picker (Android 13+),
          which needs no storage permission. -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Calls (Agora): microphone, audio routing, Bluetooth headsets; vibration when ringing. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- Agora asks for this only to notice phone calls; the app does not need it. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove"/>
+    <!-- Agora's screen-sharing service; the app does not share the screen. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <!-- open_filex declares media/storage reads; the app only opens files it saved
          in its own folder, so they are not needed. -->

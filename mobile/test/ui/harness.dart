@@ -12,13 +12,20 @@ import 'package:messenger_mini/core/api_client.dart';
 import 'package:messenger_mini/core/models.dart';
 import 'package:messenger_mini/core/realtime.dart';
 import 'package:messenger_mini/features/auth/auth_controller.dart';
+import 'package:messenger_mini/features/call/call_api.dart';
+import 'package:messenger_mini/features/call/call_controller.dart';
+import 'package:messenger_mini/features/call/call_device.dart';
+import 'package:messenger_mini/features/call/call_media.dart';
+import 'package:messenger_mini/features/call/call_screens.dart';
 import 'package:messenger_mini/features/chat/chat_store.dart';
 import 'package:messenger_mini/features/file/media_repository.dart';
 import 'package:messenger_mini/features/file/upload_service.dart';
 import 'package:messenger_mini/shared/theme/theme.dart';
 
+import 'call_fakes.dart';
 import 'fake_backend.dart';
 
+export 'call_fakes.dart';
 export 'fake_backend.dart';
 
 /// One screen size / theme / text size combination (UI-GUIDE §7).
@@ -93,6 +100,11 @@ class TestApp {
 
   late final TestMediaRepository media;
   final opener = RecordingOpener();
+
+  final callMedia = FakeCallMedia();
+  final ringer = FakeRinger();
+  final permissions = FakeCallPermissions();
+  late final CallController calls;
 }
 
 /// Pumps [screen] inside the app's theme and providers at [config]'s size,
@@ -129,6 +141,9 @@ Future<TestApp> pumpScreen(
   final app = TestApp._(fake, api, realtime, auth, theme)
     ..media = TestMediaRepository(api, client: fake.client, directory: () async => Directory.systemTemp);
   app.media.opener = app.opener;
+  app.calls = CallController(api: CallApi(api), realtime: realtime, media: app.callMedia, ringer: app.ringer);
+  addTearDown(app.calls.detach);
+  if (authStatus == AuthStatus.signedIn) app.calls.attach((me ?? fakeMe).id);
 
   Widget child = screen;
   if (withStore) {
@@ -145,6 +160,10 @@ Future<TestApp> pumpScreen(
         Provider.value(value: realtime),
         Provider.value(value: UploadService(api, client: fake.client)),
         ChangeNotifierProvider<MediaRepository>.value(value: app.media),
+        Provider<CallApi>.value(value: app.calls.api),
+        Provider<CallMedia>.value(value: app.callMedia),
+        Provider<CallPermissions>.value(value: app.permissions),
+        ChangeNotifierProvider<CallController>.value(value: app.calls),
         ChangeNotifierProvider.value(value: auth),
         ChangeNotifierProvider.value(value: theme),
       ],
@@ -155,13 +174,16 @@ Future<TestApp> pumpScreen(
         themeMode: theme.mode,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(config.textScale)),
-          child: child!,
+          child: CallOverlay(child: child!),
         ),
         home: child,
       ),
     ),
   );
   if (settle) await pumpFrames(tester);
+  // The call controller's catch-up request on sign-in is not part of what
+  // screens do; keep the recorded requests about the screen under test.
+  fake.requests.removeWhere((r) => r.url.path == '/api/v1/calls/active');
   return app;
 }
 
@@ -187,3 +209,6 @@ void screenTest(String description, Future<void> Function(WidgetTester tester, S
 /// Makes [senderId] appear to be typing in [conversationId].
 void emitTyping(TestApp app, int conversationId, int senderId) =>
     app.realtime.debugEmit(TypingEvent(conversationId: conversationId, senderId: senderId, typing: true));
+
+/// Feeds a realtime event (call event, message, ...) as if from the server.
+void emitEvent(TestApp app, Object event) => app.realtime.debugEmit(event);

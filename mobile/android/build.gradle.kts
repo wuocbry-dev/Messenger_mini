@@ -1,3 +1,9 @@
+// Older plugins (agora_rtc_engine) read these from the root project and
+// otherwise compile against SDK 31, which current AndroidX libraries refuse.
+// Same SDK as the app (see app/build.gradle.kts).
+extra["compileSdkVersion"] = 37
+extra["minSdkVersion"] = 24
+
 allprojects {
     repositories {
         google()

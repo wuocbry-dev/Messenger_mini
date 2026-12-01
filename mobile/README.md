@@ -37,7 +37,14 @@ web frontend: REST under `/api/v1` and native WebSocket/STOMP at `/ws`.
   viewer with zoom and download); files download into the app's folder and
   open in another app. Conversation info lists shared photos and files.
 
-Not yet: voice/video calls (Agora; "Gọi lại" is visible but disabled).
+- 1-to-1 voice and video calls (Agora): from the chat header, People, the
+  conversation info page, a CALL card ("Gọi lại") or the Calls tab. Incoming
+  calls ring (ringtone + vibration) on a full-screen page; in a call: mute,
+  speaker, camera (turns a voice call into video), switch camera, end. Back
+  minimizes the call to a bar on top of the app. A call still ringing after
+  reconnecting shows up. The Calls tab lists history by day with call back.
+
+Not yet: group calls (P6).
 
 ## Layout
 
@@ -55,6 +62,9 @@ lib/
                  MediaRepository: download URLs (memory cache until expiry),
                  downloads into the app folder, open in another app
     user/        edit profile page, camera / photo picker wrapper
+    call/        CallController (state machine, above the Navigator), CallApi,
+                 CallMedia (AgoraCallMedia), ringer + permissions, call
+                 screens / overlay / minimized bar, Calls tab
     settings/    settings tab (profile card, account, theme, sign out)
   shared/
     theme/       design tokens: colors (light/dark), spacing, radius, type
@@ -128,7 +138,11 @@ must use HTTPS.
 ## Permissions
 
 - `INTERNET`.
-- `CAMERA`, only when taking a photo (profile or chat); asked at that moment.
+- `CAMERA`, when taking a photo or starting / answering a video call.
+- `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT` for calls, asked
+  right before a call; refusing the microphone shows a dialog with a button to
+  the system settings. `VIBRATE` for ringing. Agora's `READ_PHONE_STATE` is
+  removed in the manifest.
 - No storage permission: files are picked with the system picker and saved in
   the app's own folder (`open_filex`'s media permissions are removed in the
   manifest).
@@ -160,6 +174,14 @@ PNGs and check margins, spacing, clipped text and colors. Emoji show as
 "NO GLYPH" boxes there because the test renderer has no emoji font; they are
 fine on a device.
 
+## Build notes
+
+- `android/app/build.gradle.kts` compiles against SDK 37 (`permission_handler`
+  needs it); `android/build.gradle.kts` sets `compileSdkVersion` / `minSdkVersion`
+  on the root project for older plugins such as `agora_rtc_engine`.
+- The Agora SDK makes the debug APK large (all CPU types). For a release, build
+  per ABI: `flutter build apk --release --split-per-abi`.
+
 ## Troubleshooting
 
 - `Error initializing DevFS ... Lost connection to device` right after the app
@@ -178,6 +200,13 @@ fine on a device.
 - Avatar URLs are short-lived presigned URLs. They are never stored; when one
   fails to load the app fetches the user (or the lists) again, at most once a
   minute.
+- Calls: the caller asks for the Agora token right after `POST /calls`, the
+  callee only after accepting (the backend refuses earlier). The token is kept
+  in memory and renewed when Agora warns it expires; it is never stored.
+  `INCOMING` events caused by me (my other devices) never ring. Once a call
+  reached a final state, later events about it are ignored.
+- The ringtone uses the phone's default ringtone through a small method
+  channel in `MainActivity.kt` (`messenger_mini/ringer`).
 - The backend serializes `LocalDateTime` from a UTC clock without an offset;
   `parseDate` in `lib/core/models.dart` reads those values as UTC, like the web
   client's `parseUtc`.

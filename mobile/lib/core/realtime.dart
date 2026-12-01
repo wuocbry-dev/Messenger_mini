@@ -24,12 +24,16 @@ class RealtimeService {
   final _typing = StreamController<TypingEvent>.broadcast();
   final _receipts = StreamController<ReceiptEvent>.broadcast();
   final _presence = StreamController<PresenceEvent>.broadcast();
+  final _calls = StreamController<CallInfo>.broadcast();
   final _reconnected = StreamController<void>.broadcast();
 
   Stream<ChatMessage> get messages => _messages.stream;
   Stream<TypingEvent> get typing => _typing.stream;
   Stream<ReceiptEvent> get receipts => _receipts.stream;
   Stream<PresenceEvent> get presence => _presence.stream;
+
+  /// `CallEvent`s from `/user/queue/calls`.
+  Stream<CallInfo> get calls => _calls.stream;
 
   /// Fires after every successful (re)connect so screens can reload anything
   /// they may have missed while offline.
@@ -102,6 +106,7 @@ class RealtimeService {
     sub('/user/queue/typing', _typing, TypingEvent.fromJson);
     sub('/user/queue/receipts', _receipts, ReceiptEvent.fromJson);
     sub('/user/queue/presence', _presence, PresenceEvent.fromJson);
+    sub('/user/queue/calls', _calls, CallInfo.fromJson);
     connected.value = true;
     _reconnected.add(null);
   }
@@ -137,6 +142,8 @@ class RealtimeService {
         _receipts.add(r);
       case PresenceEvent p:
         _presence.add(p);
+      case CallInfo c:
+        _calls.add(c);
     }
   }
 

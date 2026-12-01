@@ -13,7 +13,7 @@ Trạng thái hợp lệ: `Chưa làm` · `Đang làm` · `Xong`
 | P2 | [P2-tai-khoan.md](P2-tai-khoan.md) | Xong | 2026-12-01 | Thêm quên mật khẩu, sửa hồ sơ và ảnh đại diện cho app mobile |
 | P3 | [P3-chat-day-du.md](P3-chat-day-du.md) | Xong | 2026-12-01 | Thêm chat nhóm, thông tin hội thoại và tin cuộc gọi cho app mobile |
 | P4 | [P4-anh-va-file.md](P4-anh-va-file.md) | Xong | 2026-12-01 | Thêm gửi và xem ảnh, file cho app mobile |
-| P5 | [P5-goi-1-1.md](P5-goi-1-1.md) | Chưa làm | | |
+| P5 | [P5-goi-1-1.md](P5-goi-1-1.md) | Xong | 2026-12-02 | Thêm gọi thoại và video 1-1 qua Agora cho app mobile |
 | P6 | [P6-goi-nhom.md](P6-goi-nhom.md) | Chưa làm | | |
 | P7 | [P7-hoan-thien-android.md](P7-hoan-thien-android.md) | Chưa làm | | |
 
@@ -202,7 +202,47 @@ Mỗi bước có một mục bên dưới. Agent ghi lại:
     `settleImages` (runAsync) để giải mã.
 
 ### P5
-_Chưa bắt đầu._
+- **Bắt đầu:** 2026-12-01
+- **Đã xong:** 1, 2, 3, 4, 5, 6, 7, giao diện, test, README
+- **Đang dở:** Không.
+- **Kết quả kiểm tra:** `flutter analyze`: No issues found. `flutter test`: 327 passed (thêm
+  `test/call_controller_test.dart` — 19 test máy trạng thái — và `test/ui/calls_test.dart`).
+  `flutter test screenshot_test --update-goldens`: 96 ảnh. `flutter build apk --debug`: thành công (sau khi đặt
+  compileSdk 37 và compileSdkVersion cho plugin cũ). Đã cài lên emulator-5554: app mở, logcat không có FATAL.
+- **Soát giao diện:** Đã chụp và mở xem: cuộc gọi đến (thoại, video), đang gọi đi, đang gọi thoại (mic tắt, loa bật),
+  gọi video (khung giả thay Agora, PiP góc phải), thanh thu nhỏ trên tab Đoạn chat, tab Cuộc gọi (có dữ liệu, rỗng),
+  hộp thoại thiếu quyền micro, header chat có nút 📞 🎥. Đã sửa:
+  - Nhãn "Đổi camera" bị cắt → nút điều khiển rộng 76 (hàng nút tự xuống dòng trên máy hẹp).
+  Lỗi thật tìm được khi test: thanh thu nhỏ nằm trên Navigator nên tooltip crash ("No Overlay") → bỏ tooltip,
+  dùng Semantics; thông báo cuộc gọi hiện 2 lần (cả màn chat bên dưới) và mất khi màn cuộc gọi vừa đóng →
+  màn cuộc gọi có ScaffoldMessenger riêng, chọn nơi hiện theo trạng thái controller.
+- **Cần thử tay:** (cần backend có `AGORA_APP_ID` / `AGORA_APP_CERTIFICATE`)
+  - App ↔ web và app ↔ app: gọi thoại, gọi video, từ chối, hủy khi đang đổ chuông, để nhỡ 45 giây, cúp máy.
+    Lịch sử ở tab Cuộc gọi và thẻ CALL trong chat hiện đúng ở cả hai phía.
+  - Nhạc chuông + rung khi có cuộc gọi đến (máy để chế độ rung / im lặng).
+  - Từ chối quyền micro → hộp thoại → Mở Cài đặt. Từ chối camera khi gọi video → chỉ có tiếng.
+  - Bật camera giữa cuộc gọi thoại (chuyển sang video), đổi camera trước/sau, kéo khung camera của mình.
+  - Thu nhỏ bằng nút ↓ hoặc phím Back, chuyển màn, chạm thanh xanh để mở lại; cuộc gọi > 10 phút (gia hạn token).
+  - Tắt app khi đang có người gọi rồi mở lại trong 45 giây → màn cuộc gọi đến hiện ra.
+- **Ghi chú cho bước sau:**
+  - `CallController` (Provider toàn app, gắn/gỡ theo `AuthController` trong `main.dart`): `startCall`, `accept`,
+    `reject`, `hangUp`, `toggleMute/Speaker/Camera`, `switchCamera`, `minimize/restore`, `handleEvent`,
+    `refreshRinging`; `notices` (Stream) cho snackbar. Bỏ qua sự kiện của call đã kết thúc (`_finished`).
+    P6 mở rộng cho nhóm: `startCall` hiện cần `calleeId`; sự kiện `PARTICIPANT_*`, `CONVERSATION_CHANGED` đang
+    chỉ cập nhật `info`.
+  - `CallMedia` (interface) / `AgoraCallMedia`: một engine mỗi cuộc gọi; `remoteUids`, `remoteVideoUids` trong
+    `ActiveCall` — dùng lại cho lưới gọi nhóm. Nút "Thêm người" (UI-GUIDE) để P6.
+  - Giao diện: `CallOverlay` trong `MaterialApp.builder` (Navigator + ScaffoldMessenger riêng), `IncomingCallScreen`,
+    `VoiceCallScreen`, `VideoCallScreen`, `MiniCallBar`, `CallControlButton`; `startCallFlow` /
+    `ensureCallPermissions` để gọi từ bất cứ màn nào. Tab Cuộc gọi là tab 3 (Cài đặt thành `initialTab: 3`).
+  - Nút gọi chỉ bật cho hội thoại 1-1 (header chat, Thông tin, thẻ CALL "Gọi lại"); nhóm để P6.
+  - Native: `MainActivity.kt` có channel `messenger_mini/ringer` (start/stop chuông + rung).
+  - Android: compileSdk 37 (`permission_handler_android`), root `extra["compileSdkVersion"]=37` cho Agora;
+    manifest gỡ `READ_PHONE_STATE`, `FOREGROUND_SERVICE(_MEDIA_PROJECTION)` mà Agora thêm vào.
+  - Dữ liệu giả tính theo giờ thật: test nào kiểm nhóm ngày / định dạng giờ phải tính kỳ vọng từ chính dữ liệu
+    (đã sửa 2 test bị vỡ khi chạy lúc vừa qua nửa đêm).
+  - Test: `test/ui/call_fakes.dart` (`FakeCallMedia`, `FakeRinger`, `FakeCallPermissions`), harness có
+    `app.calls`, `emitEvent(app, …)`; fake backend có `/calls*`, `callJson(...)`, `callHistory`, `ringingCalls`.
 
 ### P6
 _Chưa bắt đầu._

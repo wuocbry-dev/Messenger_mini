@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/models.dart';
 import '../../shared/ui/ui.dart';
+import '../call/call_screens.dart';
 import 'chat_store.dart';
 import 'conversation_avatar.dart';
 import 'people_picker_page.dart';
@@ -115,9 +116,17 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Calls arrive in P5.
-                const _RoundAction(icon: Icons.call_rounded, label: 'Gọi thoại'),
-                const _RoundAction(icon: Icons.videocam_rounded, label: 'Gọi video'),
+                // Group calls come with P6.
+                _RoundAction(
+                  icon: Icons.call_rounded,
+                  label: 'Gọi thoại',
+                  onTap: other == null ? null : () => startCallFlow(context, conversationId: conv.id, calleeId: other.userId, video: false),
+                ),
+                _RoundAction(
+                  icon: Icons.videocam_rounded,
+                  label: 'Gọi video',
+                  onTap: other == null ? null : () => startCallFlow(context, conversationId: conv.id, calleeId: other.userId, video: true),
+                ),
                 if (conv.isGroup)
                   _RoundAction(icon: Icons.person_add_alt_1_rounded, label: 'Thêm người', onTap: () => _addPeople(conv))
                 else if (other != null)

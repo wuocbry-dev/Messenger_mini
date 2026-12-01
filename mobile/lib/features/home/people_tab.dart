@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/models.dart';
 import '../../core/realtime.dart';
 import '../../shared/ui/ui.dart';
+import '../call/call_screens.dart';
 import '../chat/chat_store.dart';
 import 'home_page.dart';
 
@@ -33,6 +34,19 @@ class _PeopleTabState extends State<PeopleTab> {
     _debounce = Timer(const Duration(milliseconds: 300), () {
       if (mounted) setState(() => _query = value);
     });
+  }
+
+  /// A voice call needs the direct conversation first.
+  Future<void> _call(UserSummary user) async {
+    setState(() => _opening = user.id);
+    try {
+      final conv = await context.read<ChatStore>().openDirect(user.id);
+      if (mounted) await startCallFlow(context, conversationId: conv.id, calleeId: user.id, video: false);
+    } catch (e) {
+      if (mounted) AppSnack.error(context, e);
+    } finally {
+      if (mounted) setState(() => _opening = null);
+    }
   }
 
   Future<void> _open(UserSummary user) async {
@@ -118,12 +132,24 @@ class _PeopleTabState extends State<PeopleTab> {
               height: AppSpacing.touch,
               child: Center(child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
             )
-          : AppIconButton(
-              icon: Icons.chat_bubble_outline_rounded,
-              tooltip: 'Nhắn tin cho ${u.displayName}',
-              color: c.primary,
-              size: 22,
-              onPressed: _opening == null ? () => _open(u) : null,
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppIconButton(
+                  icon: Icons.call_outlined,
+                  tooltip: 'Gọi ${u.displayName}',
+                  color: c.primary,
+                  size: 22,
+                  onPressed: _opening == null ? () => _call(u) : null,
+                ),
+                AppIconButton(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  tooltip: 'Nhắn tin cho ${u.displayName}',
+                  color: c.primary,
+                  size: 22,
+                  onPressed: _opening == null ? () => _open(u) : null,
+                ),
+              ],
             ),
     );
   }

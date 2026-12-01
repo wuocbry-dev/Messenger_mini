@@ -15,7 +15,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:messenger_mini/core/models.dart' show AppUser, Attachment, Conversation;
+import 'package:messenger_mini/core/models.dart' show AppUser, Attachment, CallInfo, Conversation;
+import 'package:messenger_mini/features/call/call_device.dart' show PermissionOutcome;
 import 'package:messenger_mini/features/auth/auth_controller.dart';
 import 'package:messenger_mini/features/auth/auth_pages.dart';
 import 'package:messenger_mini/features/auth/password_pages.dart';
@@ -68,6 +69,13 @@ Conversation _directPlaceholder() => Conversation.fromJson({
     });
 
 final _photo = Attachment(id: 1, fileId: 4, originalName: 'phong-canh.png', mimeType: 'image/png');
+
+CallInfo _incoming(FakeBackend fake, {required bool video}) => CallInfo.fromJson({
+      ...fake.callJson(88, caller: 2, callee: 1, video: video),
+      'callId': 88,
+      'type': 'INCOMING',
+      'actorId': 2,
+    });
 
 /// Lets real image decoding finish (it runs outside the fake clock).
 Future<void> settleImages(WidgetTester tester) async {
@@ -173,17 +181,17 @@ void main() {
   });
 
   shot('30_settings', (tester, config) async {
-    await pumpScreen(tester, const HomePage(initialTab: 2), config: config);
+    await pumpScreen(tester, const HomePage(initialTab: 3), config: config);
   });
 
   shot('31_settings_theme_sheet', (tester, config) async {
-    await pumpScreen(tester, const HomePage(initialTab: 2), config: config);
+    await pumpScreen(tester, const HomePage(initialTab: 3), config: config);
     await tester.tap(find.text('Giao diện'));
     await pumpFrames(tester);
   });
 
   shot('32_settings_logout_dialog', (tester, config) async {
-    await pumpScreen(tester, const HomePage(initialTab: 2), config: config);
+    await pumpScreen(tester, const HomePage(initialTab: 3), config: config);
     await tester.tap(find.text('Đăng xuất'));
     await pumpFrames(tester);
   });
@@ -355,6 +363,67 @@ void main() {
     await pumpScreen(tester, ConversationInfoPage(conversation: fake.conversation(12)), config: config, backend: fake);
     final list = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.text('Chưa có ảnh nào'), 300, scrollable: list);
+    await pumpFrames(tester);
+  });
+
+  shot('60_call_incoming_voice', (tester, config) async {
+    final app = await pumpScreen(tester, const HomePage(), config: config);
+    emitEvent(app, _incoming(app.backend, video: false));
+    await pumpFrames(tester, frames: 4);
+  });
+
+  shot('61_call_incoming_video', (tester, config) async {
+    final app = await pumpScreen(tester, const HomePage(), config: config);
+    emitEvent(app, _incoming(app.backend, video: true));
+    await pumpFrames(tester, frames: 4);
+  });
+
+  shot('62_call_outgoing_voice', (tester, config) async {
+    final app = await pumpScreen(tester, const HomePage(), config: config);
+    await app.calls.startCall(conversationId: 10, calleeId: 2, video: false);
+    await pumpFrames(tester);
+  });
+
+  shot('63_call_in_voice', (tester, config) async {
+    final app = await pumpScreen(tester, const HomePage(), config: config);
+    await app.calls.startCall(conversationId: 10, calleeId: 2, video: false);
+    app.calls.onRemoteJoined(2);
+    await app.calls.toggleSpeaker();
+    await app.calls.toggleMute();
+    await pumpFrames(tester);
+  });
+
+  shot('64_call_video', (tester, config) async {
+    final app = await pumpScreen(tester, const HomePage(), config: config);
+    await app.calls.startCall(conversationId: 10, calleeId: 2, video: true);
+    app.calls
+      ..onRemoteJoined(2)
+      ..onRemoteVideo(2, true);
+    await pumpFrames(tester);
+  });
+
+  shot('65_call_minimized', (tester, config) async {
+    final app = await pumpScreen(tester, const HomePage(), config: config);
+    await app.calls.startCall(conversationId: 10, calleeId: 2, video: false);
+    app.calls
+      ..onRemoteJoined(2)
+      ..minimize();
+    await pumpFrames(tester);
+  });
+
+  shot('66_calls_tab', (tester, config) async {
+    await pumpScreen(tester, const HomePage(initialTab: 2), config: config);
+  });
+
+  shot('67_calls_tab_empty', (tester, config) async {
+    await pumpScreen(tester, const HomePage(initialTab: 2), config: config, backend: FakeBackend(mode: FakeMode.empty));
+  });
+
+  shot('68_call_permission_dialog', (tester, config) async {
+    final fake = FakeBackend();
+    final app = await pumpScreen(tester, ChatPage(conversation: fake.conversation(10)), config: config, backend: fake);
+    app.permissions.microphone = PermissionOutcome.permanentlyDenied;
+    await tester.tap(find.byTooltip('Gọi thoại'));
     await pumpFrames(tester);
   });
 
