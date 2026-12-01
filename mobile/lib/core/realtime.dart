@@ -124,6 +124,22 @@ class RealtimeService {
     return true;
   }
 
+  /// Feeds an event into the streams as if it came from the server.
+  /// Used by widget and screenshot tests.
+  @visibleForTesting
+  void debugEmit(Object event) {
+    switch (event) {
+      case ChatMessage m:
+        _messages.add(m);
+      case TypingEvent t:
+        _typing.add(t);
+      case ReceiptEvent r:
+        _receipts.add(r);
+      case PresenceEvent p:
+        _presence.add(p);
+    }
+  }
+
   /// Returns false when offline so the caller can fall back to REST.
   bool sendText(int conversationId, String content) => _publish(
       '/app/chat.send', {'conversationId': conversationId, 'type': 'TEXT', 'content': content});

@@ -1,15 +1,17 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../../core/realtime.dart';
-import '../../shared/widgets.dart';
+import '../../shared/ui/ui.dart';
 import 'chat_store.dart';
+import 'conversation_avatar.dart';
+import 'message_widgets.dart';
 
+/// Conversation screen (UI-GUIDE §4.5).
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key, required this.conversation});
 
@@ -21,6 +23,9 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> {
   static const _pageSize = 30;
+
+  /// Scroll distance from the newest message after which the "↓" button shows.
+  static const _farFromBottom = 400.0;
 
   late final ChatStore _store;
   late final ApiClient _api;
@@ -36,6 +41,15 @@ class _ChatPageState extends State<ChatPage> {
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
+
+  /// Bubbles whose time is shown (toggled by tapping).
+  final Set<int> _timeShown = {};
+
+  /// Messages that arrived live and get the appear animation.
+  final Set<int> _fresh = {};
+
+  bool _showJump = false;
+  int _newWhileAway = 0;
 
   bool _typingSent = false;
   Timer? _typingTimer;
@@ -54,7 +68,7 @@ class _ChatPageState extends State<ChatPage> {
     _subs.add(_realtime.messages.where((m) => m.conversationId == _convId).listen(_onIncoming));
     _subs.add(_realtime.receipts.where((r) => r.conversationId == _convId).listen(_onReceipt));
     _subs.add(_realtime.onConnected.listen((_) => _loadFirstPage()));
-    _scroll.addListener(_maybeLoadMore);
+    _scroll.addListener(_onScroll);
     _loadFirstPage();
   }
 
@@ -89,8 +103,25 @@ class _ChatPageState extends State<ChatPage> {
       });
       _markRead(_messages);
     } on ApiException catch (e) {
-      if (mounted) setState(() { _loading = false; _error = e.message; });
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = friendlyError(e);
+        });
+      }
     }
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final far = _scroll.offset > _farFromBottom;
+    if (far != _showJump) {
+      setState(() {
+        _showJump = far;
+        if (!far) _newWhileAway = 0;
+      });
+    }
+    _maybeLoadMore();
   }
 
   Future<void> _maybeLoadMore() async {
@@ -107,7 +138,7 @@ class _ChatPageState extends State<ChatPage> {
         _hasNext = page.hasNext;
       });
     } on ApiException catch (e) {
-      if (mounted) showError(context, e);
+      if (mounted) AppSnack.error(context, e);
     } finally {
       if (mounted) setState(() => _loadingMore = false);
     }
@@ -122,7 +153,11 @@ class _ChatPageState extends State<ChatPage> {
 
   void _onIncoming(ChatMessage msg) {
     if (_messages.any((m) => m.id == msg.id)) return;
-    setState(() => _messages.insert(0, msg));
+    setState(() {
+      _messages.insert(0, msg);
+      _fresh.add(msg.id);
+      if (_showJump && msg.senderId != _meId) _newWhileAway++;
+    });
     _markRead([msg]);
   }
 
@@ -164,11 +199,16 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _jumpToBottom() {
+    _scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic);
+  }
+
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty) return;
     _input.clear();
     _stopTyping();
+    if (_scroll.hasClients && _scroll.offset > 0) _jumpToBottom();
     if (_realtime.sendText(_convId, text)) return; // Echoed back on /user/queue/messages.
 
     // Offline from the socket: send over REST instead.
@@ -178,7 +218,7 @@ class _ChatPageState extends State<ChatPage> {
     } catch (e) {
       if (!mounted) return;
       _input.text = text;
-      showError(context, e);
+      AppSnack.error(context, e);
     }
   }
 
@@ -186,115 +226,112 @@ class _ChatPageState extends State<ChatPage> {
   Widget build(BuildContext context) {
     final store = context.watch<ChatStore>();
     final conv = store.conversationById(_convId) ?? widget.conversation;
-    final other = conv.isGroup ? null : conv.otherMember(_meId);
-    final title = conv.displayTitle(_meId);
-
-    final typingIds = store.typingIn(_convId);
-    String subtitle;
-    if (typingIds.isNotEmpty) {
-      if (conv.isGroup) {
-        final names = conv.members.where((m) => typingIds.contains(m.userId)).map((m) => m.displayName);
-        subtitle = '${names.join(', ')} đang soạn tin…';
-      } else {
-        subtitle = 'Đang soạn tin…';
-      }
-    } else if (other != null) {
-      subtitle = store.isOnline(other.userId) ? 'Đang hoạt động' : formatLastSeen(store.lastSeen(other.userId));
-    } else {
-      subtitle = '${conv.members.length} thành viên';
-    }
+    final c = context.colors;
 
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 0,
-        title: Row(
-          children: [
-            Avatar(
-              name: title,
-              url: other?.avatarUrl,
-              size: 38,
-              online: other != null && store.isOnline(other.userId),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17)),
-                  Text(subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
-            ),
-          ],
-        ),
+        // Hug the back button; keep the page margin when there is none.
+        titleSpacing: Navigator.of(context).canPop() ? 0 : AppSpacing.screen,
+        toolbarHeight: 64,
+        title: _Header(conversation: conv),
       ),
       body: Column(
         children: [
-          ValueListenableBuilder<bool>(
-            valueListenable: _realtime.connected,
-            builder: (_, ok, _) => ok ? const SizedBox.shrink() : const OfflineBar(),
+          ConnectionBanner(connected: _realtime.connected),
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned.fill(child: _buildMessages(store, conv)),
+                Positioned(
+                  right: AppSpacing.lg,
+                  bottom: AppSpacing.md,
+                  child: AnimatedScale(
+                    scale: _showJump ? 1 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOutCubic,
+                    child: _JumpButton(count: _newWhileAway, onTap: _jumpToBottom),
+                  ),
+                ),
+              ],
+            ),
           ),
-          Expanded(child: _buildMessages(conv)),
-          _buildComposer(),
+          Composer(controller: _input, onChanged: _onTextChanged, onSend: _send, background: c.surface),
         ],
       ),
     );
   }
 
-  Widget _buildMessages(Conversation conv) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+  Widget _buildMessages(ChatStore store, Conversation conv) {
+    if (_loading) return const MessagesSkeleton();
     if (_error != null) {
-      return InfoState(icon: Icons.error_outline, text: _error!, onRetry: () {
-        setState(() => _loading = true);
-        _loadFirstPage();
-      });
-    }
-    if (_messages.isEmpty) {
-      return const InfoState(icon: Icons.waving_hand_outlined, text: 'Chưa có tin nhắn. Hãy gửi lời chào!');
+      return ErrorState(
+        title: 'Không tải được tin nhắn',
+        message: _error,
+        onRetry: () {
+          setState(() => _loading = true);
+          _loadFirstPage();
+        },
+      );
     }
 
-    // Index of my newest message, which carries the sent/seen status.
-    final myLatest = _messages.indexWhere((m) => m.senderId == _meId);
+    final typingIds = store.typingIn(_convId);
+    if (_messages.isEmpty && typingIds.isEmpty) {
+      return const EmptyState(
+        icon: Icons.waving_hand_rounded,
+        title: 'Chưa có tin nhắn',
+        message: 'Hãy gửi lời chào để bắt đầu cuộc trò chuyện.',
+      );
+    }
+
+    // My newest message carries the sent / delivered / seen status.
+    final myLatest = _messages.indexWhere((m) => m.senderId == _meId && m.type != 'SYSTEM');
+    final typingMember = typingIds.isEmpty
+        ? null
+        : conv.members.where((m) => typingIds.contains(m.userId)).firstOrNull;
+    final lead = typingIds.isEmpty ? 0 : 1;
 
     return ListView.builder(
       controller: _scroll,
       reverse: true,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      itemCount: _messages.length + (_loadingMore ? 1 : 0),
-      itemBuilder: (context, i) {
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.md),
+      itemCount: lead + _messages.length + (_loadingMore ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index < lead) {
+          return TypingBubble(name: typingMember?.displayName ?? 'Ai đó', avatarUrl: typingMember?.avatarUrl);
+        }
+        final i = index - lead;
         if (i == _messages.length) {
           return const Padding(
-            padding: EdgeInsets.all(12),
-            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            padding: EdgeInsets.all(AppSpacing.md),
+            child: Center(child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
           );
         }
         final msg = _messages[i];
         final older = i + 1 < _messages.length ? _messages[i + 1] : null;
         final newer = i > 0 ? _messages[i - 1] : null;
-        final showTime = older == null || msg.createdAt.difference(older.createdAt).inMinutes >= 30;
-        final firstOfRun = showTime || older.senderId != msg.senderId;
-        final lastOfRun = newer == null || newer.senderId != msg.senderId ||
-            newer.createdAt.difference(msg.createdAt).inMinutes >= 30;
+        final layout = MessageLayout.of(msg, older: older, newer: newer);
+        final mine = msg.senderId == _meId;
+
+        Widget row = MessageRow(
+          message: msg,
+          mine: mine,
+          layout: layout,
+          isGroup: conv.isGroup,
+          senderAvatarUrl: conv.members.where((m) => m.userId == msg.senderId).firstOrNull?.avatarUrl,
+          showTime: _timeShown.contains(msg.id),
+          status: i == myLatest ? _statusFor(msg, conv) : null,
+          onTap: () => setState(() {
+            if (!_timeShown.remove(msg.id)) _timeShown.add(msg.id);
+          }),
+        );
+        if (_fresh.contains(msg.id)) row = AppearIn(key: ValueKey('in-${msg.id}'), child: row);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (showTime)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(formatDayTime(msg.createdAt),
-                    textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
-              ),
-            _Bubble(
-              message: msg,
-              mine: msg.senderId == _meId,
-              showSender: conv.isGroup && firstOfRun && msg.senderId != _meId,
-              tail: lastOfRun,
-              status: i == myLatest ? _statusFor(msg, conv) : null,
-            ),
+            if (layout.showDayChip) DayChip(label: formatDayTime(msg.createdAt)),
+            row,
           ],
         );
       },
@@ -304,50 +341,9 @@ class _ChatPageState extends State<ChatPage> {
   String _statusFor(ChatMessage msg, Conversation conv) {
     final others = msg.receipts.values.where((r) => r.userId != _meId);
     final readers = others.where((r) => r.readAt != null).length;
-    if (conv.isGroup) {
-      if (readers > 0) return 'Đã xem bởi $readers người';
-    } else if (readers > 0) {
-      return 'Đã xem';
-    }
+    if (readers > 0) return conv.isGroup ? 'Đã xem bởi $readers người' : 'Đã xem';
     if (others.any((r) => r.deliveredAt != null)) return 'Đã nhận';
     return 'Đã gửi';
-  }
-
-  Widget _buildComposer() {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 4, 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _input,
-                minLines: 1,
-                maxLines: 5,
-                textCapitalization: TextCapitalization.sentences,
-                onChanged: _onTextChanged,
-                decoration: InputDecoration(
-                  hintText: 'Nhắn tin',
-                  filled: true,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                ),
-              ),
-            ),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: _input,
-              builder: (_, value, _) => IconButton(
-                icon: const Icon(Icons.send_rounded),
-                color: kBrandColor,
-                onPressed: value.text.trim().isEmpty ? null : _send,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 
@@ -360,73 +356,90 @@ class _Page {
   DateTime get oldest => messages.isEmpty ? DateTime.fromMillisecondsSinceEpoch(0) : messages.last.createdAt;
 }
 
-class _Bubble extends StatelessWidget {
-  const _Bubble({
-    required this.message,
-    required this.mine,
-    required this.showSender,
-    required this.tail,
-    this.status,
-  });
+/// Avatar 40 + name + presence / typing line.
+class _Header extends StatelessWidget {
+  const _Header({required this.conversation});
 
-  final ChatMessage message;
-  final bool mine;
-  final bool showSender;
-  final bool tail;
-  final String? status;
+  final Conversation conversation;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final isText = message.type == 'TEXT';
-    final bg = mine ? kBrandColor : scheme.surfaceContainerHighest;
-    final fg = mine ? Colors.white : scheme.onSurface;
-    const r = Radius.circular(18);
-    const small = Radius.circular(4);
+    final store = context.watch<ChatStore>();
+    final c = context.colors;
+    final conv = conversation;
+    final me = store.meId;
+    final other = conv.isGroup ? null : conv.otherMember(me);
+    final typingIds = store.typingIn(conv.id);
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: tail ? 6 : 2),
-      child: Column(
-        crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        children: [
-          if (showSender)
-            Padding(
-              padding: const EdgeInsets.only(left: 12, bottom: 2),
-              child: Text(message.senderDisplayName, style: Theme.of(context).textTheme.bodySmall),
-            ),
-          Tooltip(
-            message: DateFormat('HH:mm dd/MM/yyyy').format(message.createdAt),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.75),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                decoration: BoxDecoration(
-                  color: isText ? bg : scheme.surfaceContainer,
-                  borderRadius: BorderRadius.only(
-                    topLeft: r,
-                    topRight: r,
-                    bottomLeft: !mine && tail ? small : r,
-                    bottomRight: mine && tail ? small : r,
-                  ),
-                  border: isText ? null : Border.all(color: scheme.outlineVariant),
-                ),
-                child: Text(
-                  message.preview,
-                  style: TextStyle(
-                    color: isText ? fg : scheme.onSurfaceVariant,
-                    fontSize: 15.5,
-                    fontStyle: isText ? FontStyle.normal : FontStyle.italic,
-                  ),
-                ),
+    String status;
+    Color statusColor = c.textSecondary;
+    if (typingIds.isNotEmpty) {
+      status = conv.isGroup
+          ? '${conv.members.where((m) => typingIds.contains(m.userId)).map((m) => shortName(m.displayName)).join(', ')} đang soạn tin…'
+          : 'Đang soạn tin…';
+      statusColor = c.primary;
+    } else if (other != null) {
+      final online = store.isOnline(other.userId);
+      status = online ? 'Đang hoạt động' : formatLastSeen(store.lastSeen(other.userId));
+      if (online) statusColor = c.success;
+    } else {
+      status = '${conv.members.length} thành viên';
+    }
+
+    return Row(
+      children: [
+        ConversationAvatar(conversation: conv, size: 40),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                conv.displayTitle(me),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.title.copyWith(color: c.textPrimary),
               ),
-            ),
+              Text(
+                status,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.bodySmall.copyWith(color: statusColor),
+              ),
+            ],
           ),
-          if (status != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 2, right: 4),
-              child: Text(status!, style: Theme.of(context).textTheme.labelSmall),
-            ),
-        ],
+        ),
+        const SizedBox(width: AppSpacing.sm),
+      ],
+    );
+  }
+}
+
+/// Round "↓" button with a count of messages that arrived while scrolled up.
+class _JumpButton extends StatelessWidget {
+  const _JumpButton({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Badge(
+      isLabelVisible: count > 0,
+      label: Text(count > 99 ? '99+' : '$count'),
+      offset: const Offset(-2, -2),
+      child: Material(
+        color: c.surface,
+        shape: CircleBorder(side: BorderSide(color: c.border)),
+        elevation: 2,
+        child: AppIconButton(
+          icon: Icons.keyboard_arrow_down_rounded,
+          tooltip: count > 0 ? 'Xuống tin mới nhất, $count tin mới' : 'Xuống tin mới nhất',
+          color: c.primary,
+          onPressed: onTap,
+        ),
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../../core/realtime.dart';
+import '../../shared/errors.dart';
 
 /// Signed-in chat state shared by the tabs: conversations with their last
 /// message, the user directory, presence, and who is typing where.
@@ -53,7 +54,7 @@ class ChatStore extends ChangeNotifier {
       loaded.sort((a, b) => b.sortTime.compareTo(a.sortTime));
       conversations = loaded;
     } on ApiException catch (e) {
-      conversationsError = e.message;
+      conversationsError = friendlyError(e);
     }
     loadingConversations = false;
     _notify();
@@ -93,7 +94,7 @@ class ChatStore extends ChangeNotifier {
         _presence[u.id] = PresenceEvent(userId: u.id, online: u.online, lastSeenAt: u.lastSeenAt);
       }
     } on ApiException catch (e) {
-      usersError = e.message;
+      usersError = friendlyError(e);
     }
     loadingUsers = false;
     _notify();
@@ -121,6 +122,12 @@ class ChatStore extends ChangeNotifier {
   DateTime? lastSeen(int userId) => _presence[userId]?.lastSeenAt;
 
   Set<int> typingIn(int conversationId) => _typing[conversationId]?.keys.toSet() ?? const {};
+
+  /// Conversations whose newest message I have not read (tab badge).
+  int get unreadCount => conversations.where(isUnread).length;
+
+  /// Other people who are online now, by name.
+  List<UserSummary> get onlineUsers => users.where((u) => isOnline(u.id)).toList();
 
   bool isUnread(Conversation c) {
     final m = c.lastMessage;

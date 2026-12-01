@@ -21,7 +21,7 @@ void main() {
       client: MockClient((req) async {
         requests.add(req);
         return http.Response(
-          jsonEncode({'message': 'Sai tên đăng nhập hoặc mật khẩu', 'code': 'INVALID_CREDENTIALS'}),
+          jsonEncode({'message': 'Invalid username/email or password', 'code': 'INVALID_CREDENTIALS'}),
           401,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
@@ -77,6 +77,7 @@ void main() {
     expect(requests, hasLength(1));
     expect(requests.single.url.path, '/api/v1/auth/login');
     expect(jsonDecode(requests.single.body), {'usernameOrEmail': 'an', 'password': 'secret123'});
-    expect(find.text('Sai tên đăng nhập hoặc mật khẩu'), findsOneWidget);
+    // The backend code is shown as a Vietnamese sentence, not the raw message.
+    expect(find.text('Sai tên đăng nhập hoặc mật khẩu.'), findsOneWidget);
   });
 }

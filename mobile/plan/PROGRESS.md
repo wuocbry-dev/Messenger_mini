@@ -9,7 +9,7 @@ Trạng thái hợp lệ: `Chưa làm` · `Đang làm` · `Xong`
 | Bước | File | Trạng thái | Ngày xong | Commit |
 |---|---|---|---|---|
 | P0 | [P0-nen-tang.md](P0-nen-tang.md) | Xong | 2026-12-01 | Thêm client Flutter Android bản v1 và lộ trình mobile |
-| P1 | [P1-giao-dien-nen.md](P1-giao-dien-nen.md) | Chưa làm | | |
+| P1 | [P1-giao-dien-nen.md](P1-giao-dien-nen.md) | Xong | 2026-12-01 | Làm lại giao diện app mobile theo design system mới |
 | P2 | [P2-tai-khoan.md](P2-tai-khoan.md) | Chưa làm | | |
 | P3 | [P3-chat-day-du.md](P3-chat-day-du.md) | Chưa làm | | |
 | P4 | [P4-anh-va-file.md](P4-anh-va-file.md) | Chưa làm | | |
@@ -55,7 +55,45 @@ Mỗi bước có một mục bên dưới. Agent ghi lại:
   - README mobile có hướng dẫn emulator, máy thật (adb reverse) và xử lý lỗi DevFS.
 
 ### P1
-_Chưa bắt đầu._
+- **Bắt đầu:** 2026-12-01
+- **Đã xong:** 1, 2, 3, 4, 5, 6
+- **Đang dở:** Không.
+- **Kết quả kiểm tra:** `flutter analyze`: No issues found. `flutter test`: 126 passed (gồm `test/ui/`:
+  mọi màn × 3 cấu hình, test component, test format/lỗi/MessageLayout). `flutter test screenshot_test
+  --update-goldens`: 38 ảnh. `flutter build apk --debug`: thành công (sau khi thêm `kotlin.incremental=false`).
+- **Soát giao diện:** Đã chụp và mở xem sáng + tối: đăng nhập, đăng nhập lỗi validate, đăng ký, màn chờ,
+  mất kết nối máy chủ, Đoạn chat (có dữ liệu + đang soạn tin, đang tải, rỗng, lỗi + mất kết nối),
+  Mọi người (có dữ liệu, rỗng), Cài đặt, sheet Giao diện, hộp thoại Đăng xuất, hộp thoại đổi tên,
+  chat 1-1 (có chạm hiện giờ), chat nhóm (đang soạn + mất kết nối), chat rỗng, composer nhiều dòng.
+  Đã sửa sau khi xem ảnh:
+  - Tiêu đề app bar dính mép trái (theme đặt `titleSpacing: 0`) → bỏ ở theme; màn chat chỉ dùng 0 khi có nút quay lại.
+  - Avatar nhóm chồng nhiều che mất chữ cái → thu avatar con còn 62%.
+  - Icon "Tin nhắn mới" dạng đặc quá nặng → `edit_outlined`.
+  - Bong bóng người khác: avatar bị kéo xuống ngang dòng giờ → avatar thẳng đáy bong bóng, giờ/trạng thái thụt dưới bong bóng.
+  - Cài đặt: giá trị ("Sáng", máy chủ, phiên bản) nằm giữa dòng → căn phải; đường chia thẳng hàng với nhãn (indent 52).
+  - Hàng "Đang hoạt động" tràn 0.2px ở chữ 130% (chiều cao cố định) → dùng Row cuộn ngang tự cao theo chữ.
+  - Harness: chụp sau khi animation xong (chữ lỗi validate, màu nút gửi).
+  Giới hạn đã biết: emoji hiện "NO GLYPH" trong ảnh test vì không có font emoji; trên máy thật bình thường.
+- **Cần thử tay:**
+  - Xem tất cả các màn trên emulator/máy thật ở chế độ sáng và tối (Cài đặt → Giao diện), và đổi cỡ chữ hệ thống lên lớn.
+  - Mở bàn phím ở đăng nhập/đăng ký/màn chat: nút chính vẫn cuộn tới được, danh sách tin giữ ở đáy.
+  - Chat thật giữa 2 tài khoản: typing 3 chấm, "Đã xem", nút "↓" có badge khi cuộn lên rồi có tin mới.
+  - Kéo để làm mới ở tab Đoạn chat / Mọi người; badge số chưa đọc trên tab.
+- **Ghi chú cho bước sau:**
+  - Token ở `lib/shared/theme/` (`context.colors`, `AppText`, `AppSpacing`, `AppRadius`); component ở
+    `lib/shared/ui/` (import `shared/ui/ui.dart`). Không dùng `Color(0x...)` trong `lib/features`.
+  - Lỗi backend → `friendlyError()` / `AppSnack.error()` (`lib/shared/errors.dart`). ChatStore lưu câu tiếng Việt.
+  - Test màn mới: `screenTest(...)` + `pumpScreen(...)` trong `test/ui/harness.dart`, dữ liệu giả ở
+    `test/ui/fake_backend.dart` (thêm endpoint mới vào `_handle`). Ảnh: thêm `shot(...)` trong
+    `screenshot_test/screens_golden_test.dart`. Gõ typing giả bằng `emitTyping(app, conv, user)`.
+  - `RealtimeService.debugEmit` (@visibleForTesting) để test bơm sự kiện realtime.
+  - `HomePage(initialTab:)` để mở thẳng một tab. Tab Cuộc gọi thêm ở P5 vào `NavigationBar` + `IndexedStack`.
+  - Chưa có: nút đính kèm trong composer (P4), nút gọi + màn thông tin hội thoại ở header chat (P5/sau),
+    màn Sửa hồ sơ/Đổi mật khẩu/Quên mật khẩu (P2) — Cài đặt hiện chỉ có thẻ hồ sơ (đổi tên), Giao diện,
+    Máy chủ, Phiên bản, Đăng xuất. Tin IMAGE/FILE/CALL đang là bong bóng nhãn tạm (P4/P5 thay bằng thẻ thật).
+  - Thêm dependency `shared_preferences` (lưu chế độ giao diện); font Inter 4.1 bundle trong `assets/fonts/`.
+  - `android/gradle.properties`: `kotlin.incremental=false` vì pub cache (C:) và project (D:) khác ổ làm
+    Kotlin incremental cache hỏng khi build plugin.
 
 ### P2
 _Chưa bắt đầu._

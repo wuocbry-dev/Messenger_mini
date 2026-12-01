@@ -13,7 +13,8 @@ web frontend: REST under `/api/v1` and native WebSocket/STOMP at `/ws`.
   socket is reconnecting.
 - Typing indicator (`/app/typing`), delivered/read receipts (`/app/receipts.mark`),
   presence (`/user/queue/presence`).
-- Profile: view details, change display name.
+- Settings: profile card (change display name), light / dark / system theme
+  (saved on the device), sign out with confirmation.
 
 Not yet: sending images/files (R2), voice calls (Agora), creating groups.
 Image, file and call messages from the web show as a short placeholder.
@@ -22,13 +23,27 @@ Image, file and call messages from the web show as a short placeholder.
 
 ```text
 lib/
-  core/        config, models, REST client, STOMP realtime service
+  core/          config, models, REST client, STOMP realtime service
   features/
-    auth/      AuthController, login and register pages
-    chat/      ChatStore (shared chat state), chat page
-    home/      tabs: chats, people, profile
-  shared/      avatar, formatting and small widgets
+    auth/        AuthController, login and register pages
+    chat/        ChatStore (shared chat state), chat page, message widgets
+    home/        shell with tabs: chats, people
+    settings/    settings tab (profile card, theme, sign out)
+  shared/
+    theme/       design tokens: colors (light/dark), spacing, radius, type
+                 scale, Material 3 ThemeData, ThemeController (saved choice)
+    ui/          shared widgets: AppAvatar, AppButton, AppTextField,
+                 AppSearchField, EmptyState, ErrorState, SkeletonList,
+                 ConnectionBanner, AppBottomSheet, ConfirmDialog, AppSnack,
+                 ConversationTile, UserTile, ... (import `shared/ui/ui.dart`)
+    errors.dart  backend error code -> Vietnamese sentence
+    format.dart  time and text helpers
+assets/fonts/    Inter 400/500/600/700 (SIL OFL, see Inter-OFL.txt)
 ```
+
+Screens only compose widgets from `shared/ui` and read colors with
+`context.colors` and text styles from `AppText`; they never hard-code colors,
+font sizes or spacing. The rules live in `plan/UI-GUIDE.md`.
 
 ## Run locally
 
@@ -90,6 +105,23 @@ flutter analyze
 flutter test
 flutter build apk --debug
 ```
+
+`flutter test` includes `test/ui/`: every screen is pumped with fake data from
+`test/ui/fake_backend.dart` at 360x640 light, 411x891 dark and 360x640 with
+130% text, and must not overflow. Use `pumpScreen(...)` / `screenTest(...)`
+from `test/ui/harness.dart` for new screens.
+
+### Screenshots for review
+
+```powershell
+flutter test screenshot_test --update-goldens
+```
+
+Renders every screen at 411x891 in light and dark with the real Inter and
+Material icon fonts into `screenshot_test/goldens/` (git-ignored). Open the
+PNGs and check margins, spacing, clipped text and colors. Emoji show as
+"NO GLYPH" boxes there because the test renderer has no emoji font; they are
+fine on a device.
 
 ## Troubleshooting
 

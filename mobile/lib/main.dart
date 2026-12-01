@@ -7,9 +7,11 @@ import 'features/auth/auth_controller.dart';
 import 'features/auth/auth_pages.dart';
 import 'features/chat/chat_store.dart';
 import 'features/home/home_page.dart';
-import 'shared/widgets.dart';
+import 'shared/ui/ui.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final theme = await ThemeController.load();
   final api = ApiClient();
   final realtime = RealtimeService(api);
   runApp(
@@ -17,6 +19,7 @@ void main() {
       providers: [
         Provider.value(value: api),
         Provider.value(value: realtime),
+        ChangeNotifierProvider.value(value: theme),
         ChangeNotifierProvider(create: (_) => AuthController(api, realtime)..init()),
       ],
       child: const MessengerMiniApp(),
@@ -29,21 +32,12 @@ class MessengerMiniApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness b) => ThemeData(
-          // Fidelity keeps the primary close to the brand blue instead of a muted tone.
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: kBrandColor,
-            brightness: b,
-            dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
-          ),
-          useMaterial3: true,
-          inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
-        );
     return MaterialApp(
       title: 'Messenger Mini',
       debugShowCheckedModeBanner: false,
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: context.watch<ThemeController>().mode,
       home: const AuthGate(),
     );
   }
@@ -58,13 +52,15 @@ class AuthGate extends StatelessWidget {
     final auth = context.watch<AuthController>();
     switch (auth.status) {
       case AuthStatus.loading:
-        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        return const SplashScreen();
       case AuthStatus.offline:
         return Scaffold(
-          body: InfoState(
-            icon: Icons.cloud_off,
-            text: auth.offlineMessage ?? 'Không kết nối được máy chủ.',
-            onRetry: auth.init,
+          body: SafeArea(
+            child: ErrorState(
+              title: 'Không kết nối được máy chủ',
+              message: 'Kiểm tra mạng hoặc máy chủ rồi thử lại. Phiên đăng nhập của bạn vẫn được giữ.',
+              onRetry: auth.init,
+            ),
           ),
         );
       case AuthStatus.signedOut:
@@ -82,5 +78,32 @@ class AuthGate extends StatelessWidget {
           child: const HomePage(),
         );
     }
+  }
+}
+
+/// Logo in the middle while the saved session is restored.
+class SplashScreen extends StatelessWidget {
+  const SplashScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const AppLogo(size: 88),
+            const SizedBox(height: AppSpacing.lg),
+            Text('Messenger Mini', style: AppText.title.copyWith(color: c.textPrimary)),
+            const SizedBox(height: AppSpacing.xl),
+            SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2, color: c.primary),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

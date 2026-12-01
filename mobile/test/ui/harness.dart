@@ -1,0 +1,138 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:messenger_mini/core/api_client.dart';
+import 'package:messenger_mini/core/models.dart';
+import 'package:messenger_mini/core/realtime.dart';
+import 'package:messenger_mini/features/auth/auth_controller.dart';
+import 'package:messenger_mini/features/chat/chat_store.dart';
+import 'package:messenger_mini/shared/theme/theme.dart';
+
+import 'fake_backend.dart';
+
+export 'fake_backend.dart';
+
+/// One screen size / theme / text size combination (UI-GUIDE §7).
+class ScreenConfig {
+  const ScreenConfig(this.name, this.size, {this.dark = false, this.textScale = 1});
+
+  final String name;
+  final Size size;
+  final bool dark;
+  final double textScale;
+
+  @override
+  String toString() => name;
+}
+
+/// The three configurations every screen must survive without overflow.
+const screenConfigs = [
+  ScreenConfig('360x640 sáng', Size(360, 640)),
+  ScreenConfig('411x891 tối', Size(411, 891), dark: true),
+  ScreenConfig('360x640 chữ 130%', Size(360, 640), textScale: 1.3),
+];
+
+/// Everything a screen may read from the provider tree, wired to a [FakeBackend].
+class TestApp {
+  TestApp._(this.backend, this.api, this.realtime, this.auth, this.theme);
+
+  final FakeBackend backend;
+  final ApiClient api;
+  final RealtimeService realtime;
+  final AuthController auth;
+  final ThemeController theme;
+
+  /// Created lazily by the provider when the screen needs it.
+  ChatStore? store;
+}
+
+/// Pumps [screen] inside the app's theme and providers at [config]'s size,
+/// lets the fake backend answer, and returns the wiring for further checks.
+///
+/// - [signedIn]: whether `AuthController.me` is set (Settings, headers).
+/// - [withStore]: provide a [ChatStore] (all signed-in screens).
+/// - [connected]: realtime state, so the reconnect banner can be shown or hidden.
+/// - [settle]: pump until the backend answered; false keeps the first frame
+///   (loading skeletons).
+Future<TestApp> pumpScreen(
+  WidgetTester tester,
+  Widget screen, {
+  ScreenConfig config = const ScreenConfig('411x891', Size(411, 891)),
+  FakeBackend? backend,
+  AuthStatus authStatus = AuthStatus.signedIn,
+  bool withStore = true,
+  bool connected = true,
+  bool settle = true,
+}) async {
+  FlutterSecureStorage.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({});
+
+  tester.view.physicalSize = config.size * tester.view.devicePixelRatio;
+  addTearDown(tester.view.resetPhysicalSize);
+
+  final fake = backend ?? FakeBackend();
+  final api = ApiClient(client: fake.client);
+  final realtime = RealtimeService(api)..connected.value = connected;
+  final auth = AuthController(api, realtime)..status = authStatus;
+  if (authStatus == AuthStatus.signedIn) auth.me = fakeMe;
+  final theme = ThemeController(initial: config.dark ? ThemeMode.dark : ThemeMode.light);
+  final app = TestApp._(fake, api, realtime, auth, theme);
+
+  Widget child = screen;
+  if (withStore) {
+    child = ChangeNotifierProvider<ChatStore>(
+      create: (_) => app.store = ChatStore(api: api, realtime: realtime, meId: fakeMe.id),
+      child: child,
+    );
+  }
+
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        Provider.value(value: api),
+        Provider.value(value: realtime),
+        ChangeNotifierProvider.value(value: auth),
+        ChangeNotifierProvider.value(value: theme),
+      ],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: theme.mode,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(config.textScale)),
+          child: child!,
+        ),
+        home: child,
+      ),
+    ),
+  );
+  if (settle) await pumpFrames(tester);
+  return app;
+}
+
+/// Lets the fake backend's futures complete and short animations finish,
+/// without waiting for endless ones (skeleton shimmer, typing dots).
+Future<void> pumpFrames(WidgetTester tester, {int frames = 8}) async {
+  for (var i = 0; i < frames; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
+/// Registers one test per [screenConfigs] entry that pumps a screen and
+/// fails on any layout overflow or other exception.
+void screenTest(String description, Future<void> Function(WidgetTester tester, ScreenConfig config) body) {
+  for (final config in screenConfigs) {
+    testWidgets('$description · $config', (tester) async {
+      await body(tester, config);
+      expect(tester.takeException(), isNull);
+    });
+  }
+}
+
+/// Makes [senderId] appear to be typing in [conversationId].
+void emitTyping(TestApp app, int conversationId, int senderId) =>
+    app.realtime.debugEmit(TypingEvent(conversationId: conversationId, senderId: senderId, typing: true));

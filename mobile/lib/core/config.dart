@@ -14,6 +14,9 @@ class AppConfig {
     defaultValue: 'http://10.0.2.2:8080',
   );
 
+  /// Shown in Settings; keep in step with `version` in pubspec.yaml.
+  static const String version = '1.0.0';
+
   /// Native WebSocket STOMP endpoint (`/ws`) on the same host as the API.
   static String get wsUrl {
     final uri = Uri.parse(apiUrl);
