@@ -44,7 +44,13 @@ web frontend: REST under `/api/v1` and native WebSocket/STOMP at `/ws`.
   minimizes the call to a bar on top of the app. A call still ringing after
   reconnecting shows up. The Calls tab lists history by day with call back.
 
-Not yet: group calls (P6).
+- Group calls (up to 8 people): the call buttons of a group chat ring every
+  member. The call screen is a grid (2 → 1×2, 3–4 → 2×2, 5–6 → 2×3,
+  7–8 → 2×4) with the speaker outlined, mic-off icons, and people still being
+  rung dimmed ("Đang gọi…"); "Người tham gia" opens a sheet with everyone's
+  state. Someone in the call can "Thêm người" (in a 1-to-1 call this creates a
+  new group chat). Running calls I can join show "● Đang gọi" in the chat list
+  and a "Đang có cuộc gọi · Tham gia" strip in the chat.
 
 ## Layout
 
@@ -64,7 +70,8 @@ lib/
     user/        edit profile page, camera / photo picker wrapper
     call/        CallController (state machine, above the Navigator), CallApi,
                  CallMedia (AgoraCallMedia), ringer + permissions, call
-                 screens / overlay / minimized bar, Calls tab
+                 screens / overlay / minimized bar, group grid and
+                 participants sheet (group_call.dart), Calls tab
     settings/    settings tab (profile card, account, theme, sign out)
   shared/
     theme/       design tokens: colors (light/dark), spacing, radius, type
@@ -204,7 +211,13 @@ fine on a device.
   callee only after accepting (the backend refuses earlier). The token is kept
   in memory and renewed when Agora warns it expires; it is never stored.
   `INCOMING` events caused by me (my other devices) never ring. Once a call
-  reached a final state, later events about it are ignored.
+  reached a final state, later events about it are ignored. Every call event
+  carries the full participant list, so the call is rebuilt from the latest
+  one. `GET /calls/active` (ringing + joinable) is asked on every reconnect,
+  after roster events and when a CALL message arrives (debounced 300 ms).
+- The call screens sit above the Navigator, so `CallChatLink` (wrapped around
+  `HomePage`) hands the signed-in `ChatStore` to `CallOverlay` for the
+  "Thêm người" picker.
 - The ringtone uses the phone's default ringtone through a small method
   channel in `MainActivity.kt` (`messenger_mini/ringer`).
 - The backend serializes `LocalDateTime` from a UTC clock without an offset;

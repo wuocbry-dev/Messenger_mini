@@ -113,7 +113,8 @@ class AuthGate extends StatelessWidget {
             realtime: ctx.read<RealtimeService>(),
             meId: me.id,
           ),
-          child: const HomePage(),
+          // Lets the call screens (above the Navigator) open the people picker.
+          child: const CallChatLink(child: HomePage()),
         );
     }
   }

@@ -283,11 +283,7 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  void _call(Conversation conv, {required bool video}) {
-    final other = conv.otherMember(_meId);
-    if (other == null) return;
-    startCallFlow(context, conversationId: conv.id, calleeId: other.userId, video: video);
-  }
+  void _call(Conversation conv, {required bool video}) => callConversation(context, conv, _meId, video: video);
 
   void _openInfo(Conversation conv) {
     Navigator.of(context).push(MaterialPageRoute(
@@ -319,8 +315,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
         actions: [
-          // Group calls come with P6.
-          if (!conv.isGroup && conv.otherMember(_meId) != null) ...[
+          if (conv.isGroup || conv.otherMember(_meId) != null) ...[
             AppIconButton(
               icon: Icons.call_rounded,
               tooltip: 'Gọi thoại',
@@ -346,6 +341,7 @@ class _ChatPageState extends State<ChatPage> {
       body: Column(
         children: [
           ConnectionBanner(connected: _realtime.connected),
+          JoinCallBanner(conversation: conv, meId: _meId),
           Expanded(
             child: Stack(
               children: [
@@ -452,7 +448,7 @@ class _ChatPageState extends State<ChatPage> {
           showTime: _timeShown.contains(msg.id),
           status: i == myLatest ? _statusFor(msg, conv) : null,
           meId: _meId,
-          onCallBack: msg.call == null || conv.isGroup ? null : () => _call(conv, video: msg.call!.video),
+          onCallBack: msg.call == null ? null : () => _call(conv, video: msg.call!.video),
           onAvatarError: store.avatarFailed,
           onTap: () => setState(() {
             if (!_timeShown.remove(msg.id)) _timeShown.add(msg.id);

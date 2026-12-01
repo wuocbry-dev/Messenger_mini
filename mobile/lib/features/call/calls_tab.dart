@@ -7,7 +7,9 @@ import 'package:provider/provider.dart';
 import '../../core/models.dart';
 import '../../core/realtime.dart';
 import '../../shared/ui/ui.dart';
+import '../chat/chat_store.dart';
 import '../chat/chat_text.dart';
+import '../chat/conversation_avatar.dart';
 import 'call_api.dart';
 import 'call_controller.dart';
 import 'call_screens.dart';
@@ -159,9 +161,19 @@ class _CallRow extends StatelessWidget {
     final c = context.colors;
     final call = entry.call;
     final peer = entry.peer;
-    final name = peer?.displayName ?? 'Cuộc gọi';
+    final store = context.watch<ChatStore>();
+    final conv = store.conversationById(call.conversationId);
+    final group = call.isGroup;
+    final name = group
+        ? (conv?.displayTitle(entry.meId) ?? 'Cuộc gọi nhóm')
+        : (peer?.displayName ?? 'Cuộc gọi');
     final time = call.startedAt == null ? '' : DateFormat('HH:mm').format(call.startedAt!);
     final peerId = peer?.userId;
+    final Widget avatar = group && conv != null
+        ? ConversationAvatar(conversation: conv, size: 48)
+        : group
+            ? AppGroupAvatar(names: [for (final p in call.participants) if (p.userId != entry.meId) p.displayName], size: 48)
+            : AppAvatar(name: name, url: peer?.avatarUrl, size: 48);
 
     return Semantics(
       label: '${entry.missed ? 'Cuộc gọi nhỡ' : (entry.outgoing ? 'Cuộc gọi đi' : 'Cuộc gọi đến')} $name, ${entry.detail}, $time',
@@ -171,7 +183,7 @@ class _CallRow extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(AppSpacing.screen, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
           child: Row(
             children: [
-              AppAvatar(name: name, url: peer?.avatarUrl, size: 48),
+              avatar,
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: ExcludeSemantics(
@@ -212,9 +224,13 @@ class _CallRow extends StatelessWidget {
                 icon: call.video ? Icons.videocam_outlined : Icons.call_outlined,
                 tooltip: call.video ? 'Gọi video lại cho $name' : 'Gọi lại cho $name',
                 color: c.primary,
-                onPressed: peerId == null || call.groupCall
-                    ? null
-                    : () => startCallFlow(context, conversationId: call.conversationId, calleeId: peerId, video: call.video),
+                onPressed: group
+                    ? () => conv != null
+                        ? callConversation(context, conv, entry.meId, video: call.video)
+                        : startCallFlow(context, conversationId: call.conversationId, video: call.video)
+                    : peerId == null
+                        ? null
+                        : () => startCallFlow(context, conversationId: call.conversationId, calleeId: peerId, video: call.video),
               ),
             ],
           ),

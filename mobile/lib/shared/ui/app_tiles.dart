@@ -14,6 +14,7 @@ class ConversationTile extends StatelessWidget {
     this.unread = false,
     this.typing = false,
     this.seenAvatar,
+    this.inCall = false,
     this.onTap,
     this.onLongPress,
   });
@@ -29,6 +30,9 @@ class ConversationTile extends StatelessWidget {
 
   /// Tiny avatar of who has seen my last message (direct chats).
   final Widget? seenAvatar;
+
+  /// A call I can join runs here: small "● Đang gọi" chip by the time.
+  final bool inCall;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -44,7 +48,7 @@ class ConversationTile extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: unread ? '$title, có tin chưa đọc' : title,
+      label: [title, if (unread) 'có tin chưa đọc', if (inCall) 'đang có cuộc gọi'].join(', '),
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
@@ -74,6 +78,10 @@ class ConversationTile extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (inCall) ...[
+                            const SizedBox(width: AppSpacing.sm),
+                            const InCallChip(),
+                          ],
                           if (time != null) ...[
                             const SizedBox(width: AppSpacing.sm),
                             Text(
@@ -116,6 +124,32 @@ class ConversationTile extends StatelessWidget {
 }
 
 /// One person in the People tab (UI-GUIDE §4.4): avatar 48 · name · status · action.
+/// "● Đang gọi" in success green on a soft tint.
+class InCallChip extends StatelessWidget {
+  const InCallChip({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.xxs),
+      decoration: BoxDecoration(color: c.success.withValues(alpha: 0.14), borderRadius: AppRadius.pillAll),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(width: 6, height: 6, decoration: BoxDecoration(color: c.success, shape: BoxShape.circle)),
+          const SizedBox(width: AppSpacing.xs),
+          Text(
+            'Đang gọi',
+            maxLines: 1,
+            style: AppText.caption.copyWith(color: c.success, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class UserTile extends StatelessWidget {
   const UserTile({
     super.key,

@@ -14,7 +14,7 @@ Trạng thái hợp lệ: `Chưa làm` · `Đang làm` · `Xong`
 | P3 | [P3-chat-day-du.md](P3-chat-day-du.md) | Xong | 2026-12-01 | Thêm chat nhóm, thông tin hội thoại và tin cuộc gọi cho app mobile |
 | P4 | [P4-anh-va-file.md](P4-anh-va-file.md) | Xong | 2026-12-01 | Thêm gửi và xem ảnh, file cho app mobile |
 | P5 | [P5-goi-1-1.md](P5-goi-1-1.md) | Xong | 2026-12-02 | Thêm gọi thoại và video 1-1 qua Agora cho app mobile |
-| P6 | [P6-goi-nhom.md](P6-goi-nhom.md) | Chưa làm | | |
+| P6 | [P6-goi-nhom.md](P6-goi-nhom.md) | Xong | 2026-12-02 | Thêm gọi nhóm, mời thêm người và tham gia giữa chừng cho app mobile |
 | P7 | [P7-hoan-thien-android.md](P7-hoan-thien-android.md) | Chưa làm | | |
 
 Cột "Commit" ghi dòng tiêu đề commit của bước đó (hash tra bằng `git log --grep`).
@@ -245,7 +245,42 @@ Mỗi bước có một mục bên dưới. Agent ghi lại:
     `app.calls`, `emitEvent(app, …)`; fake backend có `/calls*`, `callJson(...)`, `callHistory`, `ringingCalls`.
 
 ### P6
-_Chưa bắt đầu._
+- **Bắt đầu:** 2026-12-02
+- **Đã xong:** 1, 2, 3, 4, 5, 6, giao diện, test, README
+- **Đang dở:** Không.
+- **Kết quả kiểm tra:** `flutter analyze`: No issues found. `flutter test`: 379 passed (thêm 17 test nhóm trong
+  `test/call_controller_test.dart` — tổng 36 — và `test/ui/group_calls_test.dart` 35 test).
+  `flutter test screenshot_test --update-goldens`: 118 ảnh (22 ảnh mới). `flutter build apk --debug`: thành công.
+  Đã cài lên emulator-5554: app mở, logcat không có FATAL.
+- **Soát giao diện:** Đã chụp và mở xem: lưới 2, 3, 5, 8 người (411 sáng/tối, 5 và 8 người ở 360×640), bottom sheet
+  người tham gia, màn "Thêm vào cuộc gọi" (từ cuộc gọi 1-1, có dòng báo tạo nhóm), dải "Tham gia" trong chat nhóm,
+  chip "● Đang gọi" trong danh sách, cuộc gọi nhóm đến, thanh thu nhỏ của cuộc gọi nhóm; chụp lại các màn gọi 1-1. Đã sửa:
+  - Ô nhỏ (5–8 người trên máy 360): chữ "Đang gọi…" không còn chỗ dưới avatar → chuyển vào nhãn tên, nhãn co giãn
+    (test chống overflow bắt được tràn 12px).
+  - Thanh thu nhỏ "Cuộc gọi nhóm Nhóm đồ án Mob…" lặp chữ, mất số người → chỉ còn tên nhóm + đồng hồ.
+  - Gọi video 1-1 thêm nút "Thêm người" làm hàng nút xuống dòng (5 nút) → "Đổi camera" lên thanh trên cùng như màn nhóm.
+- **Cần thử tay:** (cần backend có `AGORA_APP_ID` / `AGORA_APP_CERTIFICATE`)
+  - Nhóm 3 người (2 trình duyệt web + 1 app): gọi nhóm từ app và từ web; mời thêm người; một người rời rồi vào lại
+    qua dải "Tham gia"; nâng lên video và mỗi người tự bật camera.
+  - Viền "đang nói" sáng đúng người; biểu tượng tắt mic khi người khác tắt mic.
+  - Đang gọi 1-1 bấm "Thêm người" → nhóm chat mới xuất hiện trong danh sách ở cả hai phía.
+  - Rời cuộc gọi nhóm (còn ≥ 2 người) → chip "Đang gọi" hiện lại ở dòng nhóm; cuộc gọi kết thúc → chip mất.
+  - Được mời lại vào cuộc gọi đã rời → đổ chuông lại.
+- **Ghi chú cho bước sau:**
+  - `CallController`: `startCall(calleeId: null, title:)` cho nhóm, `joinCall`, `invite` (ném lỗi cho màn chọn người),
+    `joinable` / `joinableIn(conversationId)`, `refreshActive()` (thay `refreshRinging`), làm mới có debounce
+    (`refreshDelay`, test dùng `Duration.zero`). `_finished` (đã xong với call) tách với `_ended` (call đã kết thúc):
+    call mình đã rời chỉ đổ chuông lại khi status ACCEPTED (được mời lại).
+  - `ActiveCall.group` (bắt đầu trong nhóm, `CONVERSATION_CHANGED`, hoặc > 2 người), `room`, `canInvite`, `speaking`,
+    `remoteMutedUids`. `CallMediaListener` có thêm `onRemoteMuted`, `onSpeaking` (Agora `enableAudioVolumeIndication`).
+  - Giao diện: `group_call.dart` (`callGridShape`, `GroupCallScreen`, `CallGrid`, `CallTile`, `CallParticipantsSheet`),
+    `callConversation` (nút gọi: tham gia nếu đang có cuộc gọi, nếu không thì gọi 1-1/nhóm), `JoinCallBanner`,
+    `InCallChip` trong `ConversationTile(inCall:)`, `PeoplePickerPage.forCall`. `CallChatLink` quanh `HomePage` (và
+    trong harness test) đưa `ChatStore` cho `CallOverlay`.
+  - `ChatStore` nghe `CONVERSATION_CHANGED` / `PARTICIPANT_INVITED` để tải lại hội thoại.
+  - Fake backend: `groupCallJson`, `joinableCalls`, `/calls/{id}/join`, `/calls/{id}/invite`; `POST /calls` không có
+    `calleeId` tạo cuộc gọi nhóm 78 từ thành viên hội thoại.
+  - Không có thông báo hệ thống khi app ở nền (cần FCM, chưa được duyệt) — để P7 cân nhắc/hỏi người dùng.
 
 ### P7
 _Chưa bắt đầu._

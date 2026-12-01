@@ -147,7 +147,7 @@ void main() {
       expect(find.byType(VideoCallScreen), findsOneWidget);
       expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Camera của bạn, kéo để đổi góc'),
           findsOneWidget);
-      expect(find.bySemanticsLabel('Đổi camera'), findsOneWidget);
+      expect(find.byTooltip('Đổi camera'), findsOneWidget);
     });
 
     testWidgets('video: tapping the screen hides and shows the controls', (tester) async {

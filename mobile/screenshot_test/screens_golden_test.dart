@@ -31,6 +31,7 @@ import 'package:messenger_mini/features/user/image_source_picker.dart';
 import 'package:messenger_mini/main.dart';
 import 'package:messenger_mini/shared/ui/ui.dart' show UserTile;
 
+import '../test/ui/group_calls_test.dart' as g;
 import '../test/ui/harness.dart';
 
 /// Loads every font in the app's FontManifest (Inter, Material icons) so the
@@ -47,6 +48,7 @@ Future<void> loadAppFonts() async {
 }
 
 const _light = ScreenConfig('light', Size(411, 891));
+const _small = ScreenConfig('small', Size(360, 640));
 const _dark = ScreenConfig('dark', Size(411, 891), dark: true);
 
 /// Registers a light and a dark screenshot named `<name>_<theme>.png`.
@@ -424,6 +426,79 @@ void main() {
     final app = await pumpScreen(tester, ChatPage(conversation: fake.conversation(10)), config: config, backend: fake);
     app.permissions.microphone = PermissionOutcome.permanentlyDenied;
     await tester.tap(find.byTooltip('Gọi thoại'));
+    await pumpFrames(tester);
+  });
+
+  // ── Group calls (P6) ──
+  for (final n in [2, 3, 5, 8]) {
+    shot('7${[2, 3, 5, 8].indexOf(n)}_group_call_$n', (tester, config) async {
+      final app = await g.pumpGroupCall(tester, config, n);
+      app.calls
+        ..onSpeaking({2})
+        ..onRemoteMuted(3, true);
+      await pumpFrames(tester);
+    });
+  }
+
+  for (final n in [5, 8]) {
+    testWidgets('group call $n small', (tester) async {
+      final app = await g.pumpGroupCall(tester, _small, n);
+      app.calls.onSpeaking({2});
+      await pumpFrames(tester);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/7${n == 5 ? 2 : 3}_group_call_${n}_small.png'));
+    });
+  }
+
+  shot('74_group_participants_sheet', (tester, config) async {
+    final app = await g.pumpGroupCall(tester, config, 5);
+    emitEvent(app, g.groupEvent(app.backend, 'PARTICIPANT_DECLINED',
+        {1: 'JOINED', 2: 'JOINED', 3: 'JOINED', 4: 'DECLINED', 5: 'INVITED', 7: 'LEFT'}, actor: 4));
+    app.calls.onRemoteMuted(3, true);
+    await pumpFrames(tester, frames: 3);
+    await tester.tap(find.byTooltip('Người tham gia'));
+    await pumpFrames(tester);
+  });
+
+  shot('75_call_add_people', (tester, config) async {
+    final fake = FakeBackend();
+    final app = await pumpScreen(tester, ChatPage(conversation: fake.conversation(10)), config: config, backend: fake);
+    await tester.tap(find.byTooltip('Gọi thoại'));
+    await pumpFrames(tester);
+    emitEvent(app, CallInfo.fromJson({
+      ...fake.callJson(77, caller: 1, callee: 2, status: 'ACCEPTED', calleeState: 'JOINED'),
+      'callId': 77,
+      'type': 'ACCEPTED',
+      'actorId': 2,
+    }));
+    await pumpFrames(tester, frames: 3);
+    await tester.tap(find.bySemanticsLabel('Thêm người'));
+    await pumpFrames(tester);
+    await tester.tap(find.text('Võ Minh Em'));
+    await pumpFrames(tester);
+  });
+
+  shot('76_chat_join_banner', (tester, config) async {
+    final fake = FakeBackend();
+    fake.joinableCalls = [fake.groupCallJson(95, caller: 3, people: {3: 'JOINED', 4: 'JOINED', 5: 'JOINED'})];
+    await pumpScreen(tester, ChatPage(conversation: fake.conversation(11)), config: config, backend: fake);
+  });
+
+  shot('77_chats_in_call_chip', (tester, config) async {
+    final fake = FakeBackend();
+    fake.joinableCalls = [fake.groupCallJson(95, caller: 3, people: {3: 'JOINED', 4: 'JOINED'})];
+    await pumpScreen(tester, const HomePage(), config: config, backend: fake);
+  });
+
+  shot('78_group_call_incoming', (tester, config) async {
+    final app = await pumpScreen(tester, const HomePage(), config: config);
+    emitEvent(app, g.groupEvent(app.backend, 'INCOMING', {3: 'JOINED', 4: 'JOINED', 1: 'INVITED', 5: 'INVITED'},
+        id: 96, caller: 3, actor: 4));
+    await pumpFrames(tester, frames: 4);
+  });
+
+  shot('79_group_call_minimized', (tester, config) async {
+    final app = await g.pumpGroupCall(tester, config, 4);
+    app.calls.minimize();
     await pumpFrames(tester);
   });
 

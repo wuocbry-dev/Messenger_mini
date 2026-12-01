@@ -5,6 +5,7 @@ import '../../core/models.dart';
 import '../../core/realtime.dart';
 import '../../shared/ui/ui.dart';
 import '../auth/auth_controller.dart';
+import '../call/call_controller.dart';
 import '../chat/chat_store.dart';
 import '../chat/chat_text.dart';
 import '../chat/conversation_avatar.dart';
@@ -185,6 +186,7 @@ class _ConversationRow extends StatelessWidget {
     final last = c.lastMessage;
     final typing = store.typingIn(c.id).isNotEmpty;
     final unread = store.isUnread(c);
+    final inCall = context.select<CallController, bool>((calls) => calls.joinableIn(c.id) != null);
 
     String preview;
     if (typing) {
@@ -216,6 +218,7 @@ class _ConversationRow extends StatelessWidget {
       unread: unread,
       typing: typing,
       seenAvatar: seen,
+      inCall: inCall,
       onTap: () => openChat(context, c),
     );
   }

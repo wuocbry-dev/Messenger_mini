@@ -13,6 +13,7 @@ import 'package:messenger_mini/features/call/call_api.dart';
 import 'package:messenger_mini/features/call/call_controller.dart';
 import 'package:messenger_mini/features/call/call_device.dart';
 import 'package:messenger_mini/features/call/call_media.dart';
+import 'package:messenger_mini/features/call/group_call.dart';
 
 const me = 1;
 const other = 2;
@@ -80,6 +81,34 @@ CallInfo _event(String type, int id, {int caller = other, String? status, int? a
       'actorId': actor,
     });
 
+/// A group call (conversation 30) as REST or as a realtime event:
+/// [people] maps user id → state.
+Map<String, dynamic> _groupJson(int id, Map<int, String> people,
+        {int caller = me, String status = 'ACCEPTED', int conversation = 30, String callType = 'VOICE'}) =>
+    {
+      'id': id,
+      'conversationId': conversation,
+      'callerId': caller,
+      'calleeId': null,
+      'callType': callType,
+      'status': status,
+      'agoraChannelName': 'call-$conversation-g',
+      'groupCall': true,
+      'participants': [
+        for (final e in people.entries) {'userId': e.key, 'username': 'u${e.key}', 'displayName': 'User ${e.key}', 'state': e.value},
+      ],
+    };
+
+CallInfo _groupEvent(String type, int id, Map<int, String> people,
+        {int caller = me, String status = 'ACCEPTED', int? actor, int conversation = 30, String callType = 'VOICE'}) =>
+    CallInfo.fromJson({
+      ..._groupJson(id, people, caller: caller, status: status, conversation: conversation, callType: callType),
+      'groupCall': null, // events do not say; the participant list does
+      'callId': id,
+      'type': type,
+      'actorId': actor,
+    });
+
 void main() {
   late List<String> requests;
   late Map<String, http.Response Function(http.Request)> routes;
@@ -88,6 +117,7 @@ void main() {
   late RealtimeService realtime;
   late CallController calls;
   late List<String> notices;
+  late Map<String, String> bodies;
 
   http.Response json(Object body, [int status = 200]) =>
       http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json; charset=utf-8'});
@@ -108,9 +138,11 @@ void main() {
       'POST /api/v1/calls/7/end': (_) => json(_call(7, caller: other, status: 'ENDED')),
       'GET /api/v1/calls/active': (_) => json({'ringing': [], 'joinable': []}),
     };
+    bodies = {};
     final client = MockClient((req) async {
       final key = '${req.method} ${req.url.path}';
       requests.add(key);
+      bodies[key] = req.body;
       final route = routes[key];
       return route == null ? json({'code': 'NOT_FOUND', 'message': key}, 404) : route(req);
     });
@@ -119,7 +151,7 @@ void main() {
     media = FakeMedia();
     ringer = FakeRinger();
     realtime = RealtimeService(api);
-    calls = CallController(api: CallApi(api), realtime: realtime, media: media, ringer: ringer);
+    calls = CallController(api: CallApi(api), realtime: realtime, media: media, ringer: ringer, refreshDelay: Duration.zero);
     notices = [];
     calls.notices.listen(notices.add);
     calls.attach(me);
@@ -232,7 +264,7 @@ void main() {
 
     test('catching up after reconnect opens a call still ringing for me', () async {
       routes['GET /api/v1/calls/active'] = (_) => json({'ringing': [_call(7, caller: other)], 'joinable': []});
-      await calls.refreshRinging();
+      await calls.refreshActive();
       expect(calls.incoming!.callId, 7);
       expect(ringer.ringing, isTrue);
     });
@@ -300,5 +332,209 @@ void main() {
     realtime.debugEmit(_event('INCOMING', 7));
     await pumpEventQueue();
     expect(calls.incoming?.callId, 7);
+  });
+
+  group('group calls', () {
+    const a = 3, b = 4;
+
+    setUp(() {
+      routes['POST /api/v1/calls'] = (_) => json(_groupJson(9, {me: 'JOINED', other: 'INVITED', a: 'INVITED'}, status: 'RINGING'));
+      routes['POST /api/v1/calls/9/token'] = (_) =>
+          json({'callId': 9, 'agoraChannelName': 'call-30-g', 'token': '007g', 'appId': 'app', 'uid': me, 'expiresInSeconds': 600});
+      routes['POST /api/v1/calls/9/end'] = (_) => json(_groupJson(9, {me: 'LEFT', other: 'JOINED', a: 'JOINED'}));
+      routes['POST /api/v1/calls/9/cancel'] = (_) => json(_groupJson(9, {me: 'JOINED'}, status: 'CANCELLED'));
+    });
+
+    test('starting in a group chat leaves calleeId out and rings everyone', () async {
+      await calls.startCall(conversationId: 30, video: false, title: 'Nhóm đồ án');
+      expect(requests, ['POST /api/v1/calls', 'POST /api/v1/calls/9/token']);
+      expect(jsonDecode(bodies['POST /api/v1/calls']!), {'conversationId': 30, 'calleeId': null, 'callType': 'VOICE'});
+      final call = calls.active!;
+      expect(call.group, isTrue);
+      expect(call.title, 'Nhóm đồ án');
+      expect(call.speakerOn, isTrue, reason: 'a group call is on the loudspeaker');
+      expect(call.info.present.length, 3);
+      expect(call.room, 5);
+    });
+
+    test('roster events rebuild the call: invited, joined, declined, left, then ENDED', () async {
+      await calls.startCall(conversationId: 30, video: false);
+      calls.handleEvent(_groupEvent('PARTICIPANT_INVITED', 9, {me: 'JOINED', other: 'INVITED', a: 'INVITED', b: 'INVITED'}, status: 'RINGING', actor: me));
+      expect(calls.active!.info.present.length, 4);
+      expect(calls.active!.phase, CallPhase.outgoing);
+
+      calls.handleEvent(_groupEvent('ACCEPTED', 9, {me: 'JOINED', other: 'JOINED', a: 'INVITED', b: 'INVITED'}, actor: other));
+      expect(calls.active!.phase, CallPhase.connecting);
+
+      // One decline in a group does not end the call.
+      calls.handleEvent(_groupEvent('PARTICIPANT_DECLINED', 9, {me: 'JOINED', other: 'JOINED', a: 'DECLINED', b: 'INVITED'}, actor: a));
+      expect(calls.active, isNotNull);
+      expect(calls.active!.info.participant(a)!.state, 'DECLINED');
+
+      calls.handleEvent(_groupEvent('PARTICIPANT_JOINED', 9, {me: 'JOINED', other: 'JOINED', a: 'DECLINED', b: 'JOINED'}, actor: b));
+      expect(calls.active!.info.present.where((p) => p.joined).length, 3);
+
+      calls.handleEvent(_groupEvent('PARTICIPANT_LEFT', 9, {me: 'JOINED', other: 'LEFT', a: 'DECLINED', b: 'JOINED'}, actor: other));
+      expect(calls.active, isNotNull, reason: 'two people are still in it');
+
+      // Fewer than two left: the server ends it.
+      calls.handleEvent(_groupEvent('ENDED', 9, {me: 'JOINED', other: 'LEFT', a: 'DECLINED', b: 'LEFT'}, status: 'ENDED', actor: b));
+      await pumpEventQueue();
+      expect(calls.active, isNull);
+      expect(media.log.last, 'leave');
+      expect(requests.where((r) => r.endsWith('/end') || r.endsWith('/cancel')), isEmpty, reason: 'the server already ended it');
+    });
+
+    test('the caller hanging up after someone answered ends (not cancels) the call', () async {
+      await calls.startCall(conversationId: 30, video: false);
+      calls.handleEvent(_groupEvent('PARTICIPANT_JOINED', 9, {me: 'JOINED', other: 'JOINED', a: 'INVITED'}, actor: other));
+      await calls.hangUp();
+      expect(requests.last, 'POST /api/v1/calls/9/end');
+    });
+
+    test('everyone declining: REJECTED ends it with a group wording', () async {
+      await calls.startCall(conversationId: 30, video: false);
+      calls.handleEvent(_groupEvent('REJECTED', 9, {me: 'JOINED', other: 'DECLINED', a: 'DECLINED'}, status: 'REJECTED', actor: a));
+      await pumpEventQueue();
+      expect(calls.active, isNull);
+      expect(notices, ['Không ai nhận cuộc gọi.']);
+    });
+
+    test('CONVERSATION_CHANGED: a 1-to-1 call moves to the new group chat', () async {
+      routes['POST /api/v1/calls'] = (_) => json(_call(5));
+      await calls.startCall(conversationId: 10, calleeId: other, video: false);
+      expect(calls.active!.group, isFalse);
+      calls.handleEvent(_groupEvent('CONVERSATION_CHANGED', 5, {me: 'JOINED', other: 'JOINED', a: 'INVITED'}, actor: other, conversation: 31));
+      expect(calls.active!.info.conversationId, 31);
+      expect(calls.active!.group, isTrue);
+    });
+
+    test('invite: POST /invite with the ids, call becomes a group', () async {
+      routes['POST /api/v1/calls'] = (_) => json(_call(5));
+      routes['POST /api/v1/calls/5/invite'] =
+          (_) => json(_groupJson(5, {me: 'JOINED', other: 'JOINED', a: 'INVITED', b: 'INVITED'}, conversation: 31));
+      await calls.startCall(conversationId: 10, calleeId: other, video: false);
+      await calls.invite([a, b]);
+      expect(jsonDecode(bodies['POST /api/v1/calls/5/invite']!), {'userIds': [a, b]});
+      expect(calls.active!.group, isTrue);
+      expect(calls.active!.info.conversationId, 31);
+      expect(calls.active!.room, 4);
+    });
+
+    test('invite errors reach the caller (the picker shows them)', () async {
+      routes['POST /api/v1/calls'] = (_) => json(_call(5));
+      routes['POST /api/v1/calls/5/invite'] = (_) => json({'code': 'CALL_TOO_LARGE', 'message': 'x'}, 400);
+      await calls.startCall(conversationId: 10, calleeId: other, video: false);
+      expect(() => calls.invite([a]), throwsA(isA<Exception>()));
+    });
+
+    test('only someone JOINED may invite', () async {
+      await calls.startCall(conversationId: 30, video: false);
+      expect(calls.active!.canInvite(me), isTrue);
+      calls.active!.info = _groupEvent('PARTICIPANT_JOINED', 9, {me: 'INVITED', other: 'JOINED'});
+      expect(calls.active!.canInvite(me), isFalse);
+    });
+
+    test('joinable calls from /calls/active; join → token → channel', () async {
+      final running = _groupJson(12, {other: 'JOINED', a: 'JOINED'}, caller: other, conversation: 30);
+      routes['GET /api/v1/calls/active'] = (_) => json({'ringing': [], 'joinable': [running]});
+      routes['POST /api/v1/calls/12/join'] = (_) => json(_groupJson(12, {other: 'JOINED', a: 'JOINED', me: 'JOINED'}, caller: other));
+      routes['POST /api/v1/calls/12/token'] = (_) =>
+          json({'callId': 12, 'agoraChannelName': 'call-30-g', 'token': '007j', 'appId': 'app', 'uid': me, 'expiresInSeconds': 600});
+      await calls.refreshActive();
+      expect(calls.joinableIn(30)?.callId, 12);
+      expect(calls.joinableIn(10), isNull);
+      expect(calls.incoming, isNull, reason: 'a joinable call does not ring');
+
+      requests.clear();
+      await calls.joinCall(12);
+      expect(requests, ['POST /api/v1/calls/12/join', 'POST /api/v1/calls/12/token']);
+      expect(calls.active!.group, isTrue);
+      expect(calls.active!.phase, CallPhase.connecting);
+      expect(calls.joinableIn(30), isNull);
+      expect(media.log.last, 'join call-30-g uid=1 video=false');
+    });
+
+    test('roster events about calls I am not in refresh what I can join', () async {
+      calls.handleEvent(_groupEvent('PARTICIPANT_JOINED', 12, {other: 'JOINED', a: 'JOINED'}, caller: other, actor: a));
+      await pumpEventQueue();
+      expect(requests, ['GET /api/v1/calls/active']);
+    });
+
+    test('a burst of roster events is one request', () async {
+      for (final type in ['ACCEPTED', 'PARTICIPANT_JOINED', 'PARTICIPANT_LEFT']) {
+        calls.handleEvent(_groupEvent(type, 12, {other: 'JOINED', a: 'JOINED'}, caller: other, actor: a));
+      }
+      await pumpEventQueue();
+      expect(requests, ['GET /api/v1/calls/active']);
+    });
+
+    test('leaving a group call that goes on makes it joinable again', () async {
+      await calls.startCall(conversationId: 30, video: false);
+      calls.handleEvent(_groupEvent('PARTICIPANT_JOINED', 9, {me: 'JOINED', other: 'JOINED', a: 'JOINED'}, actor: other));
+      await calls.hangUp();
+      await pumpEventQueue();
+      expect(requests, containsAllInOrder(['POST /api/v1/calls/9/end', 'GET /api/v1/calls/active']));
+    });
+
+    test('invited back into a call I left: it rings again', () async {
+      await calls.startCall(conversationId: 30, video: false);
+      calls.handleEvent(_groupEvent('PARTICIPANT_JOINED', 9, {me: 'JOINED', other: 'JOINED', a: 'JOINED'}, actor: other));
+      await calls.hangUp();
+      calls.handleEvent(_groupEvent('PARTICIPANT_LEFT', 9, {me: 'LEFT', other: 'JOINED', a: 'JOINED'}, actor: me));
+      expect(calls.incoming, isNull);
+      calls.handleEvent(_groupEvent('INCOMING', 9, {me: 'INVITED', other: 'JOINED', a: 'JOINED'}, actor: a));
+      expect(calls.incoming?.callId, 9);
+      expect(ringer.ringing, isTrue);
+    });
+
+    test('left on another device of mine: this one leaves too, without telling the server', () async {
+      await calls.startCall(conversationId: 30, video: false);
+      calls.handleEvent(_groupEvent('PARTICIPANT_JOINED', 9, {me: 'JOINED', other: 'JOINED', a: 'JOINED'}, actor: other));
+      requests.clear();
+      calls.handleEvent(_groupEvent('PARTICIPANT_LEFT', 9, {me: 'LEFT', other: 'JOINED', a: 'JOINED'}, actor: me));
+      await pumpEventQueue();
+      expect(calls.active, isNull);
+      expect(media.log.last, 'leave');
+      expect(requests.where((r) => r.startsWith('POST')), isEmpty);
+    });
+
+    test('added to a running call: rings with the inviter; MEDIA_UPGRADED makes it video', () async {
+      routes['POST /api/v1/calls/12/accept'] = (_) => json(_groupJson(12, {other: 'JOINED', a: 'JOINED', me: 'JOINED'}, caller: other));
+      routes['POST /api/v1/calls/12/token'] = (_) =>
+          json({'callId': 12, 'agoraChannelName': 'call-30-g', 'token': '007j', 'appId': 'app', 'uid': me, 'expiresInSeconds': 600});
+      calls.handleEvent(_groupEvent('INCOMING', 12, {other: 'JOINED', a: 'JOINED', me: 'INVITED'}, caller: other, actor: a));
+      expect(calls.incoming!.actorId, a);
+      expect(calls.incoming!.isGroup, isTrue);
+      await calls.accept();
+      expect(calls.active!.group, isTrue);
+      calls.handleEvent(_groupEvent('MEDIA_UPGRADED', 12, {other: 'JOINED', a: 'JOINED', me: 'JOINED'}, caller: other, actor: a, callType: 'VIDEO'));
+      expect(calls.active!.video, isTrue);
+      expect(calls.active!.cameraOn, isFalse, reason: 'everyone turns their own camera on');
+    });
+
+    test('speaking and muted people for the tiles', () async {
+      await calls.startCall(conversationId: 30, video: false);
+      calls.onSpeaking({0, other});
+      expect(calls.active!.speaking, {me, other}, reason: 'uid 0 is me');
+      await calls.toggleMute();
+      calls.onSpeaking({0, other});
+      expect(calls.active!.speaking, {other}, reason: 'muted, I am not talking to anyone');
+      calls.onRemoteMuted(other, true);
+      expect(calls.active!.remoteMutedUids, {other});
+      calls.onRemoteLeft(other);
+      expect(calls.active!.remoteMutedUids, isEmpty);
+    });
+  });
+
+  test('grid shape follows the number of people', () {
+    expect(callGridShape(1), (columns: 1, rows: 1));
+    expect(callGridShape(2), (columns: 1, rows: 2));
+    expect(callGridShape(3), (columns: 2, rows: 2));
+    expect(callGridShape(4), (columns: 2, rows: 2));
+    expect(callGridShape(5), (columns: 2, rows: 3));
+    expect(callGridShape(6), (columns: 2, rows: 3));
+    expect(callGridShape(7), (columns: 2, rows: 4));
+    expect(callGridShape(8), (columns: 2, rows: 4));
   });
 }

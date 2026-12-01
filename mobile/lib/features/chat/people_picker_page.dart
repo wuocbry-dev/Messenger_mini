@@ -15,12 +15,36 @@ const kMaxGroupMembers = 50;
 /// check boxes. The bottom button is enabled only with enough people.
 class PeoplePickerPage extends StatefulWidget {
   /// New group: at least 2 other people, at most 49.
-  const PeoplePickerPage.newGroup({super.key}) : conversation = null;
+  const PeoplePickerPage.newGroup({super.key})
+      : conversation = null,
+        inCall = const {},
+        room = 0,
+        onInvite = null,
+        createsGroup = false;
 
   /// Add people to [conversation] (a group); current members are shown but locked.
-  const PeoplePickerPage.addTo({super.key, required Conversation this.conversation});
+  const PeoplePickerPage.addTo({super.key, required Conversation this.conversation})
+      : inCall = const {},
+        room = 0,
+        onInvite = null,
+        createsGroup = false;
+
+  /// Ring more people into a call: [inCall] (in it or being rung) are
+  /// locked, at most [room] more. [createsGroup]: a 1-to-1 call becomes a
+  /// new group chat.
+  const PeoplePickerPage.forCall({
+    super.key,
+    required this.inCall,
+    required this.room,
+    required Future<void> Function(List<int> userIds) this.onInvite,
+    this.createsGroup = false,
+  }) : conversation = null;
 
   final Conversation? conversation;
+  final Set<int> inCall;
+  final int room;
+  final Future<void> Function(List<int> userIds)? onInvite;
+  final bool createsGroup;
 
   @override
   State<PeoplePickerPage> createState() => _PeoplePickerPageState();
@@ -34,11 +58,15 @@ class _PeoplePickerPageState extends State<PeoplePickerPage> {
   List<UserSummary>? _remote;
   bool _saving = false;
 
-  bool get _creating => widget.conversation == null;
-  late final Set<int> _existing = {for (final m in widget.conversation?.members ?? const <Member>[]) m.userId};
+  bool get _forCall => widget.onInvite != null;
+  bool get _creating => widget.conversation == null && !_forCall;
+  late final Set<int> _existing = {
+    for (final m in widget.conversation?.members ?? const <Member>[]) m.userId,
+    ...widget.inCall,
+  };
 
   /// People who can still be picked.
-  int get _room => kMaxGroupMembers - (_creating ? 1 : _existing.length);
+  int get _room => _forCall ? widget.room : kMaxGroupMembers - (_creating ? 1 : _existing.length);
   int get _minimum => _creating ? 2 : 1;
 
   @override
@@ -72,7 +100,10 @@ class _PeoplePickerPageState extends State<PeoplePickerPage> {
     setState(() {
       if (_selected.remove(u.id) != null) return;
       if (_selected.length >= _room) {
-        AppSnack.show(context, 'Nhóm có tối đa $kMaxGroupMembers người.');
+        AppSnack.show(
+          context,
+          _forCall ? 'Chỉ thêm được $_room người nữa vào cuộc gọi.' : 'Nhóm có tối đa $kMaxGroupMembers người.',
+        );
         return;
       }
       _selected[u.id] = u;
@@ -85,6 +116,11 @@ class _PeoplePickerPageState extends State<PeoplePickerPage> {
     setState(() => _saving = true);
     try {
       final ids = _selected.keys.toList();
+      if (_forCall) {
+        await widget.onInvite!(ids);
+        navigator.pop();
+        return;
+      }
       final conv = _creating
           ? await store.createGroup(title: _title.text, memberIds: ids)
           : await store.addMembers(widget.conversation!.id, ids);
@@ -158,7 +194,7 @@ class _PeoplePickerPageState extends State<PeoplePickerPage> {
                 onImageError: store.avatarFailed,
               ),
               name: u.displayName,
-              status: locked ? 'Đã ở trong nhóm' : '@${u.username}',
+              status: locked ? (_forCall ? 'Đang trong cuộc gọi' : 'Đã ở trong nhóm') : '@${u.username}',
               onTap: locked || _saving ? null : () => _toggle(u),
               trailing: Padding(
                 padding: const EdgeInsets.only(right: AppSpacing.md),
@@ -171,7 +207,7 @@ class _PeoplePickerPageState extends State<PeoplePickerPage> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(_creating ? 'Nhóm mới' : 'Thêm người')),
+      appBar: AppBar(title: Text(_creating ? 'Nhóm mới' : (_forCall ? 'Thêm vào cuộc gọi' : 'Thêm người'))),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -219,7 +255,17 @@ class _PeoplePickerPageState extends State<PeoplePickerPage> {
             padding: const EdgeInsets.fromLTRB(AppSpacing.screen, AppSpacing.md, AppSpacing.screen, AppSpacing.xs),
             child: AppSearchField(hint: 'Tìm người', onChanged: _onSearch),
           ),
-          SectionHeader(_creating ? 'Chọn ít nhất 2 người' : 'Chọn người để thêm'),
+          if (_forCall && widget.createsGroup)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.screen, AppSpacing.sm, AppSpacing.screen, 0),
+              child: Text(
+                'Thêm người sẽ tạo một nhóm chat mới với mọi người trong cuộc gọi.',
+                style: AppText.bodySmall.copyWith(color: c.textSecondary),
+              ),
+            ),
+          SectionHeader(_creating
+              ? 'Chọn ít nhất 2 người'
+              : (_forCall ? 'Thêm tối đa $_room người' : 'Chọn người để thêm')),
           Expanded(child: list),
           DecoratedBox(
             decoration: BoxDecoration(color: c.surface, border: Border(top: BorderSide(color: c.border))),
@@ -228,7 +274,9 @@ class _PeoplePickerPageState extends State<PeoplePickerPage> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(AppSpacing.screen, AppSpacing.md, AppSpacing.screen, AppSpacing.md),
                 child: AppButton(
-                  label: _creating ? (n > 0 ? 'Tạo nhóm ($n)' : 'Tạo nhóm') : (n > 0 ? 'Thêm ($n)' : 'Thêm'),
+                  label: _creating
+                      ? (n > 0 ? 'Tạo nhóm ($n)' : 'Tạo nhóm')
+                      : (_forCall ? (n > 0 ? 'Gọi thêm ($n)' : 'Gọi thêm') : (n > 0 ? 'Thêm ($n)' : 'Thêm')),
                   loading: _saving,
                   onPressed: enough ? _submit : null,
                 ),

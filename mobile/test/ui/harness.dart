@@ -149,7 +149,7 @@ Future<TestApp> pumpScreen(
   if (withStore) {
     child = ChangeNotifierProvider<ChatStore>(
       create: (_) => app.store = ChatStore(api: api, realtime: realtime, meId: fakeMe.id),
-      child: child,
+      child: CallChatLink(child: child),
     );
   }
 

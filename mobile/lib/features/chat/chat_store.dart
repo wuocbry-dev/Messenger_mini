@@ -17,6 +17,7 @@ class ChatStore extends ChangeNotifier {
       realtime.presence.listen(_onPresence),
       realtime.typing.listen(_onTyping),
       realtime.onConnected.listen((_) => refreshAll()),
+      realtime.calls.listen(_onCallEvent),
     ];
     refreshAll();
   }
@@ -212,6 +213,16 @@ class ChatStore extends ChangeNotifier {
       realtime.markReceipt(msg.id, read: false);
     }
     _notify();
+  }
+
+  /// Adding people to a call changes chats: a 1-to-1 call moves to a new
+  /// group (`CONVERSATION_CHANGED`), and people added to a group call join
+  /// that group (`PARTICIPANT_INVITED`).
+  void _onCallEvent(CallInfo e) {
+    final known = conversationById(e.conversationId) != null;
+    if (e.type == 'CONVERSATION_CHANGED' || (e.type == 'PARTICIPANT_INVITED' && known)) {
+      refreshConversation(e.conversationId).ignore();
+    }
   }
 
   void _onReceipt(ReceiptEvent e) {

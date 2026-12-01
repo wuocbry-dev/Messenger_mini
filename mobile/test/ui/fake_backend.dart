@@ -244,6 +244,35 @@ class FakeBackend {
   /// Calls `GET /calls/active` reports as still ringing for me.
   List<Map<String, dynamic>> ringingCalls = [];
 
+  /// Running calls `GET /calls/active` reports I can join.
+  List<Map<String, dynamic>> joinableCalls = [];
+
+  /// A group call in [conversation]: [people] maps user id → participant state.
+  Map<String, dynamic> groupCallJson(
+    int id, {
+    int conversation = 11,
+    int caller = 2,
+    required Map<int, String> people,
+    bool video = false,
+    String status = 'ACCEPTED',
+  }) =>
+      {
+        'id': id,
+        'conversationId': conversation,
+        'callerId': caller,
+        'calleeId': null,
+        'callType': video ? 'VIDEO' : 'VOICE',
+        'status': status,
+        'agoraChannelName': 'call-$conversation-group',
+        'startedAt': _at(const Duration(minutes: 3)),
+        'answeredAt': status == 'RINGING' ? null : _at(const Duration(minutes: 2)),
+        'endedAt': null,
+        'groupCall': true,
+        'participants': [
+          for (final e in people.entries) {..._person(e.key), 'state': e.value},
+        ],
+      };
+
   Map<String, dynamic> _person(int id) {
     final u = id == 1 ? meJson : users.firstWhere((u) => u['id'] == id, orElse: () => _user(id, 'u$id', 'Người $id'));
     return {'userId': id, 'username': u['username'], 'displayName': u['displayName'], 'avatarUrl': null};
@@ -351,19 +380,50 @@ class FakeBackend {
       return _json(500, {'code': 'INTERNAL_ERROR', 'message': 'boom'});
     }
     // ── Calls ──
-    if (path == '/api/v1/calls/active') return _json(200, {'ringing': ringingCalls, 'joinable': []});
+    if (path == '/api/v1/calls/active') return _json(200, {'ringing': ringingCalls, 'joinable': joinableCalls});
     if (req.method == 'GET' && path == '/api/v1/calls') {
       return _json(200, {'calls': callHistory, 'page': 0, 'size': 50, 'totalElements': callHistory.length, 'totalPages': 1, 'hasNext': false});
     }
     if (req.method == 'POST' && path == '/api/v1/calls') {
       final body = jsonDecode(req.body) as Map<String, dynamic>;
-      return _json(200, callJson(77, caller: 1, callee: body['calleeId'] as int, video: body['callType'] == 'VIDEO'));
+      final video = body['callType'] == 'VIDEO';
+      final callee = body['calleeId'] as int?;
+      if (callee == null) {
+        // Group chat: every other member is rung.
+        final convId = body['conversationId'] as int;
+        final conv = conversations.firstWhere((c) => c['id'] == convId);
+        final members = [for (final m in conv['members'] as List) (m as Map<String, dynamic>)['userId'] as int];
+        return _json(200, groupCallJson(78, conversation: convId, caller: 1, video: video, status: 'RINGING', people: {
+          for (final id in members) id: id == 1 ? 'JOINED' : 'INVITED',
+        }));
+      }
+      return _json(200, callJson(77, caller: 1, callee: callee, video: video));
     }
     if (req.method == 'POST' && parts.length == 6 && parts[3] == 'calls') {
       final id = int.parse(parts[4]);
       final action = parts[5];
       if (action == 'token') {
         return _json(200, {'callId': id, 'agoraChannelName': 'call-10-test', 'token': '007test', 'appId': 'app', 'uid': 1, 'expiresInSeconds': 600});
+      }
+      final running = joinableCalls.where((c) => c['id'] == id).firstOrNull;
+      if (action == 'join' && running != null) {
+        joinableCalls.remove(running);
+        final people = [for (final p in running['participants'] as List) Map<String, dynamic>.from(p as Map)]
+          ..removeWhere((p) => p['userId'] == 1)
+          ..add({..._person(1), 'state': 'JOINED'});
+        return _json(200, {...running, 'participants': people});
+      }
+      if (action == 'invite') {
+        final ids = ((jsonDecode(req.body) as Map<String, dynamic>)['userIds'] as List).cast<int>();
+        final base = id == 77
+            ? callJson(77, caller: 1, callee: 2, status: 'ACCEPTED', calleeState: 'JOINED')
+            : groupCallJson(id, caller: 1, people: {1: 'JOINED', 2: 'JOINED'});
+        return _json(200, {
+          ...base,
+          // A 1-to-1 call moves to a new group chat.
+          if (id == 77) 'conversationId': 21,
+          'participants': [...base['participants'] as List, for (final u in ids) {..._person(u), 'state': 'INVITED'}],
+        });
       }
       final status = {'accept': 'ACCEPTED', 'reject': 'REJECTED', 'cancel': 'CANCELLED', 'end': 'ENDED', 'video': 'ACCEPTED'}[action] ?? 'RINGING';
       return _json(200, {...callJson(id, caller: id == 77 ? 1 : 2, callee: id == 77 ? 2 : 1), 'status': status});

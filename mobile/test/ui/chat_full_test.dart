@@ -166,8 +166,8 @@ void main() {
       }
     });
 
-    testWidgets('call cards: missed is red for me, mine shows duration; Gọi lại disabled', (tester) async {
-      await pumpGroup(tester, screenConfigs[1]);
+    testWidgets('call cards: missed is red for me, mine shows duration; Gọi lại rings the group', (tester) async {
+      final app = await pumpGroup(tester, screenConfigs[1]);
       final list = _messageList();
       final missed = find.text('Cuộc gọi nhóm thoại bị nhỡ');
       await tester.scrollUntilVisible(missed, 200, scrollable: list);
@@ -175,7 +175,13 @@ void main() {
       await tester.scrollUntilVisible(find.text('12 phút 34 giây · 3 người'), 200, scrollable: list);
       final callBack = find.widgetWithText(TextButton, 'Gọi lại');
       expect(callBack, findsWidgets);
-      expect(tester.widget<TextButton>(callBack.first).onPressed, isNull);
+      await tester.tap(callBack.first);
+      await pumpFrames(tester);
+      final start = app.backend.requests.lastWhere((r) => r.url.path == '/api/v1/calls');
+      expect(start.body, contains('"calleeId":null'), reason: 'a group call rings every member');
+      expect(app.calls.active?.group, isTrue);
+      await app.calls.hangUp();
+      await pumpFrames(tester);
     });
 
     testWidgets('several people typing: header names them', (tester) async {

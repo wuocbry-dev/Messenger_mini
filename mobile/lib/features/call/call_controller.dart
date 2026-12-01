@@ -9,23 +9,38 @@ import 'call_api.dart';
 import 'call_device.dart';
 import 'call_media.dart';
 
+/// Most people in one call, the caller included (`CallService.MAX_PARTICIPANTS`).
+const kMaxCallParticipants = 8;
+
 /// Where my side of the active call is.
 enum CallPhase {
-  /// I called; the other person is being rung.
+  /// I called; nobody has answered yet.
   outgoing,
 
-  /// Answered (or answering); joining the media channel / waiting for them.
+  /// Answered (or answering); joining the media channel / waiting for media.
   connecting,
 
-  /// Both of us are in the channel.
+  /// Someone else's media arrived.
   inCall,
 }
 
 /// The call I am in, plus the state of my controls.
 class ActiveCall {
-  ActiveCall({required this.info, required this.initiator, required this.phase, required this.speakerOn, required this.cameraOn});
+  ActiveCall({
+    required this.info,
+    required this.initiator,
+    required this.phase,
+    required this.speakerOn,
+    required this.cameraOn,
+    this.title,
+    bool group = false,
+  }) : _group = group || info.isGroup;
 
   CallInfo info;
+
+  /// The group chat's name, when the call was started from it.
+  String? title;
+  bool _group;
   final bool initiator;
   CallPhase phase;
   bool muted = false;
@@ -37,22 +52,42 @@ class ActiveCall {
   final Set<int> remoteUids = {};
   final Set<int> remoteVideoUids = {};
 
+  /// People whose microphone is off (Agora uid = user id).
+  final Set<int> remoteMutedUids = {};
+
+  /// User ids talking right now (me included), for the tile border.
+  Set<int> speaking = const {};
+
   /// Full screen, or the small bar on top of the app.
   bool minimized = false;
 
   int get callId => info.callId;
   bool get video => info.video;
+
+  /// Shown as a grid: started in a group chat, moved to one, or more than
+  /// two people took part.
+  bool get group => _group || info.isGroup;
+
+  /// Seats left under [kMaxCallParticipants].
+  int get room => kMaxCallParticipants - info.present.length;
+
+  /// Only someone in the call may ring more people.
+  bool canInvite(int? meId) => meId != null && (info.participant(meId)?.joined ?? false);
 }
 
-/// 1-to-1 voice and video calls (docs/VOICE_CALL.md). Lives above the
+/// 1-to-1 and group voice/video calls (docs/VOICE_CALL.md). Lives above the
 /// Navigator so a call survives moving between screens.
 ///
 /// Rules this follows:
 /// - the caller asks for an Agora token right after `POST /calls`; the
-///   callee only after accepting (the backend refuses earlier);
+///   callee only after accepting or joining (the backend refuses earlier);
 /// - `INCOMING` caused by me (another device of mine) never rings;
+/// - every event carries the full participant list, so the call is rebuilt
+///   from the latest one rather than from the order events came in;
 /// - once a call reached a final state, later events about it are ignored,
-///   so events arriving out of order cannot bring it back.
+///   so events arriving out of order cannot bring it back;
+/// - `GET /calls/active` is asked again on every reconnect, after roster
+///   events and when a CALL message arrives, for calls I can still join.
 class CallController extends ChangeNotifier implements CallMediaListener {
   CallController({
     required this.api,
@@ -60,6 +95,7 @@ class CallController extends ChangeNotifier implements CallMediaListener {
     required this.media,
     required this.ringer,
     DateTime Function()? now,
+    this.refreshDelay = const Duration(milliseconds: 300),
   }) : _now = now ?? DateTime.now {
     media.listener = this;
   }
@@ -70,6 +106,10 @@ class CallController extends ChangeNotifier implements CallMediaListener {
   final Ringer ringer;
   final DateTime Function() _now;
 
+  /// Bursts of roster events trigger one `/calls/active` request.
+  final Duration refreshDelay;
+  Timer? _refreshTimer;
+
   int? _meId;
   int? get meId => _meId;
 
@@ -79,8 +119,28 @@ class CallController extends ChangeNotifier implements CallMediaListener {
   /// The call I am in.
   ActiveCall? active;
 
-  /// Calls that reached a final state; their events no longer count.
+  /// Running calls in my conversations that I am not in (`joinable`).
+  List<CallInfo> joinable = const [];
+
+  /// A call I could join in [conversationId] ("Đang gọi" chip, Join banner).
+  CallInfo? joinableIn(int conversationId) {
+    if (active?.info.conversationId == conversationId) return null;
+    for (final c in joinable) {
+      if (c.conversationId == conversationId) return c;
+    }
+    return null;
+  }
+
+  /// Calls I am done with (ended, declined, left); their events no longer count.
   final Set<int> _finished = {};
+
+  /// Calls known to have reached a final state.
+  final Set<int> _ended = {};
+
+  /// Whether a ringing [c] may ring me. A call I declined or left only rings
+  /// again when someone in the running call invites me back.
+  bool _mayRing(CallInfo c) =>
+      !_finished.contains(c.callId) || (!_ended.contains(c.callId) && c.status == 'ACCEPTED');
   final List<StreamSubscription<dynamic>> _subs = [];
   final _notices = StreamController<String>.broadcast();
   bool _disposed = false;
@@ -97,8 +157,10 @@ class CallController extends ChangeNotifier implements CallMediaListener {
     _meId = meId;
     _subs
       ..add(realtime.calls.listen(handleEvent))
-      ..add(realtime.onConnected.listen((_) => refreshRinging()));
-    refreshRinging();
+      ..add(realtime.onConnected.listen((_) => refreshActive()))
+      // A CALL message means a call just finished somewhere.
+      ..add(realtime.messages.where((m) => m.type == 'CALL').listen((_) => _scheduleRefresh()));
+    refreshActive();
   }
 
   /// Stops everything (sign-out).
@@ -107,26 +169,31 @@ class CallController extends ChangeNotifier implements CallMediaListener {
       s.cancel();
     }
     _subs.clear();
+    _refreshTimer?.cancel();
     final call = active;
     _meId = null;
     if (call != null) unawaited(media.leave());
     if (incoming != null) unawaited(ringer.stop());
     active = null;
     incoming = null;
+    joinable = const [];
     _finished.clear();
+    _ended.clear();
     _notify();
   }
 
   // ─── Actions ─────────────────────────────────────────────────────────────
 
-  /// Calls [calleeId] in [conversationId]. Permissions must already be granted
+  /// Calls [calleeId] in [conversationId], or every other member of a group
+  /// chat when [calleeId] is null. Permissions must already be granted
   /// (see `ensureCallPermissions`); [cameraAllowed] false turns a video call
   /// into audio-only on my side.
   Future<void> startCall({
     required int conversationId,
-    required int calleeId,
+    int? calleeId,
     required bool video,
     bool cameraAllowed = true,
+    String? title,
   }) async {
     if (busy) {
       _say('Bạn đang trong một cuộc gọi khác.');
@@ -139,8 +206,10 @@ class CallController extends ChangeNotifier implements CallMediaListener {
         info: info,
         initiator: true,
         phase: CallPhase.outgoing,
-        speakerOn: video,
+        speakerOn: video || calleeId == null,
         cameraOn: video && cameraAllowed,
+        title: title,
+        group: calleeId == null,
       );
       _notify();
       // The caller may get its token while still ringing (VOICE_CALL.md).
@@ -167,7 +236,7 @@ class CallController extends ChangeNotifier implements CallMediaListener {
         info: info,
         initiator: false,
         phase: CallPhase.connecting,
-        speakerOn: info.video,
+        speakerOn: info.video || info.isGroup,
         cameraOn: video,
       );
       _notify();
@@ -183,6 +252,51 @@ class CallController extends ChangeNotifier implements CallMediaListener {
         _finished.add(call.callId);
       }
     }
+  }
+
+  /// Joins a running call I am not in (`joinable`): missed, declined, left,
+  /// or never rung. Someone still being rung accepts instead.
+  Future<void> joinCall(int callId, {bool cameraAllowed = true, String? title}) async {
+    if (busy) {
+      if (incoming?.callId == callId) return accept(cameraAllowed: cameraAllowed);
+      _say('Bạn đang trong một cuộc gọi khác.');
+      return;
+    }
+    _finished.remove(callId); // left earlier; joining again is allowed
+    try {
+      final info = await api.join(callId);
+      joinable = [for (final c in joinable) if (c.callId != callId) c];
+      final video = info.video && cameraAllowed;
+      active = ActiveCall(
+        info: info,
+        initiator: false,
+        phase: CallPhase.connecting,
+        speakerOn: true,
+        cameraOn: video,
+        title: title,
+        group: true,
+      );
+      _notify();
+      await _joinMedia(info.callId, video: video);
+    } catch (e) {
+      _say(friendlyError(e));
+      final joined = active;
+      if (joined != null && joined.callId == callId) await _finish(callId, endOnServer: true);
+      _scheduleRefresh();
+    }
+  }
+
+  /// Rings [userIds] into the call I am in. Throws so the picker can show
+  /// what went wrong. A 1-to-1 call moves to a new group chat.
+  Future<void> invite(List<int> userIds) async {
+    final call = active;
+    if (call == null || userIds.isEmpty) return;
+    final info = await api.invite(call.callId, userIds);
+    if (active?.callId != info.callId) return;
+    call
+      ..info = info
+      .._group = true;
+    _notify();
   }
 
   Future<void> reject() async {
@@ -270,12 +384,23 @@ class CallController extends ChangeNotifier implements CallMediaListener {
   /// Applies a `CallEvent` from `/user/queue/calls`.
   void handleEvent(CallInfo e) {
     final me = _meId;
-    if (me == null || _finished.contains(e.callId)) return;
+    if (me == null) return;
     final terminal = _isTerminal(e);
+    if (terminal) _ended.add(e.callId);
+    if (_finished.contains(e.callId)) {
+      final reinvited = e.type == 'INCOMING' && !terminal && _mayRing(e);
+      if (!reinvited) {
+        if (_rosterTypes.contains(e.type)) _scheduleRefresh();
+        return;
+      }
+      _finished.remove(e.callId);
+    }
 
     if (e.type == 'INCOMING') {
       // Sent to the caller too (multi-device sync): never ring myself.
-      if (e.callerId == me || e.actorId == me) return;
+      if (e.actorId == me) return;
+      final mine = e.participant(me);
+      if (mine == null ? e.callerId == me : !mine.invited) return;
       if (terminal) {
         _finished.add(e.callId);
         return;
@@ -306,7 +431,7 @@ class CallController extends ChangeNotifier implements CallMediaListener {
     if (call != null && call.callId == e.callId) {
       if (terminal) {
         final text = switch (e.type ?? e.status) {
-          'REJECTED' => 'Người nhận đã từ chối cuộc gọi.',
+          'REJECTED' => call.group ? 'Không ai nhận cuộc gọi.' : 'Người nhận đã từ chối cuộc gọi.',
           'MISSED' => call.initiator ? 'Không có ai trả lời.' : null,
           'CANCELLED' => call.initiator ? null : 'Người gọi đã hủy cuộc gọi.',
           'FAILED' => 'Cuộc gọi không thành công.',
@@ -316,31 +441,70 @@ class CallController extends ChangeNotifier implements CallMediaListener {
         unawaited(_finish(e.callId, endOnServer: false));
         return;
       }
+      // I left (or was dropped) from another device: this one stops too.
+      final mine = e.participant(me);
+      if (mine != null && !mine.present && e.actorId == me) {
+        unawaited(_finish(e.callId, endOnServer: false));
+        return;
+      }
       call.info = e;
-      if (e.type == 'ACCEPTED' && call.phase == CallPhase.outgoing) call.phase = CallPhase.connecting;
+      if (e.type == 'CONVERSATION_CHANGED') call._group = true;
+      final someoneAnswered = e.participants.any((p) => p.userId != me && p.joined);
+      if (call.phase == CallPhase.outgoing && (e.type == 'ACCEPTED' || someoneAnswered)) {
+        call.phase = CallPhase.connecting;
+      }
+      // Someone gone from the call no longer counts as talking or muted.
+      for (final p in e.participants) {
+        if (!p.joined) {
+          call.remoteMutedUids.remove(p.userId);
+          call.remoteVideoUids.remove(p.userId);
+        }
+      }
+      if (_rosterTypes.contains(e.type)) _scheduleRefresh();
       _notify();
       return;
     }
 
     // An event about a call I am not part of (any more): remember finals so a
-    // late INCOMING for it does not ring.
+    // late INCOMING for it does not ring. Roster changes may change what I
+    // can join.
     if (terminal) _finished.add(e.callId);
+    if (terminal || _rosterTypes.contains(e.type)) _scheduleRefresh();
   }
 
-  /// Catches up after being offline: a call still ringing for me opens the
-  /// incoming screen (`GET /calls/active`).
-  Future<void> refreshRinging() async {
+  /// Events after which the calls I could join may have changed.
+  static const _rosterTypes = {
+    'ACCEPTED', 'REJECTED', 'CANCELLED', 'MISSED', 'ENDED', 'PARTICIPANT_INVITED', 'PARTICIPANT_JOINED',
+    'PARTICIPANT_LEFT', 'PARTICIPANT_DECLINED', 'CONVERSATION_CHANGED',
+  };
+
+  void _scheduleRefresh() {
+    if (_meId == null || _disposed) return;
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer(refreshDelay, refreshActive);
+  }
+
+  /// Catches up after being offline (`GET /calls/active`): a call still
+  /// ringing for me opens the incoming screen, and running calls I can join
+  /// show in the chats.
+  Future<void> refreshActive() async {
     final me = _meId;
-    if (me == null || busy) return;
+    if (me == null) return;
     try {
-      final list = await api.ringing();
-      for (final c in list) {
-        if (c.callerId == me || _finished.contains(c.callId) || busy) continue;
+      final res = await api.active();
+      if (_meId != me) return; // signed out meanwhile
+      joinable = [for (final c in res.joinable) if (c.callId != active?.callId) c];
+      for (final c in res.ringing) {
+        if (busy) break;
+        final mine = c.participant(me);
+        if (mine == null ? c.callerId == me : !mine.invited) continue;
+        if (!_mayRing(c)) continue;
+        _finished.remove(c.callId);
         incoming = c;
         unawaited(ringer.start());
-        _notify();
         break;
       }
+      _notify();
     } catch (_) {
       // Offline: the next reconnect tries again.
     }
@@ -380,7 +544,30 @@ class CallController extends ChangeNotifier implements CallMediaListener {
     if (call == null) return;
     call.remoteUids.remove(uid);
     call.remoteVideoUids.remove(uid);
-    // The backend ends a 1-to-1 call when one side leaves; wait for ENDED.
+    call.remoteMutedUids.remove(uid);
+    // The backend ends the call when fewer than two people remain; wait for ENDED.
+    _notify();
+  }
+
+  @override
+  void onRemoteMuted(int uid, bool muted) {
+    final call = active;
+    if (call == null) return;
+    muted ? call.remoteMutedUids.add(uid) : call.remoteMutedUids.remove(uid);
+    _notify();
+  }
+
+  @override
+  void onSpeaking(Set<int> uids) {
+    final call = active;
+    final me = _meId;
+    if (call == null || me == null) return;
+    final now = {
+      for (final uid in uids)
+        if (uid == 0 || uid == me) ...[if (!call.muted) me] else uid,
+    };
+    if (setEquals(now, call.speaking)) return;
+    call.speaking = now;
     _notify();
   }
 
@@ -428,9 +615,13 @@ class CallController extends ChangeNotifier implements CallMediaListener {
     }
     _notify();
     if (call != null) await media.leave();
+    // A group call may go on without me: it becomes joinable.
+    if (call != null && call.group) _scheduleRefresh();
     if (endOnServer && call != null) {
       try {
-        if (call.initiator && call.phase == CallPhase.outgoing) {
+        final me = _meId;
+        final nobodyAnswered = !call.info.participants.any((p) => p.userId != me && p.joined);
+        if (call.initiator && call.phase == CallPhase.outgoing && nobodyAnswered) {
           await api.cancel(callId);
         } else {
           await api.end(callId);
@@ -451,6 +642,7 @@ class CallController extends ChangeNotifier implements CallMediaListener {
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     detach();
     _disposed = true;
     _notices.close();

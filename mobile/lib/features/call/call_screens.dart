@@ -6,9 +6,12 @@ import 'package:provider/provider.dart';
 
 import '../../core/models.dart';
 import '../../shared/ui/ui.dart';
+import '../chat/chat_store.dart';
+import '../chat/people_picker_page.dart';
 import 'call_controller.dart';
 import 'call_device.dart';
 import 'call_media.dart';
+import 'group_call.dart';
 
 /// "02:15" or "1:02:15".
 String formatCallClock(Duration d) {
@@ -41,8 +44,16 @@ Future<CallPermissionResult?> ensureCallPermissions(BuildContext context, {requi
   return result;
 }
 
-/// Starts a 1-to-1 call after checking permissions.
-Future<void> startCallFlow(BuildContext context, {required int conversationId, required int calleeId, required bool video}) async {
+/// Starts a call after checking permissions: 1-to-1 with [calleeId], or a
+/// group call ringing every other member when [calleeId] is null ([title]
+/// is the group's name).
+Future<void> startCallFlow(
+  BuildContext context, {
+  required int conversationId,
+  int? calleeId,
+  required bool video,
+  String? title,
+}) async {
   final calls = context.read<CallController>();
   if (calls.busy) {
     AppSnack.show(context, 'Bạn đang trong một cuộc gọi khác.');
@@ -50,7 +61,163 @@ Future<void> startCallFlow(BuildContext context, {required int conversationId, r
   }
   final perms = await ensureCallPermissions(context, video: video);
   if (perms == null) return;
-  await calls.startCall(conversationId: conversationId, calleeId: calleeId, video: video, cameraAllowed: perms.canUseCamera);
+  await calls.startCall(
+    conversationId: conversationId,
+    calleeId: calleeId,
+    video: video,
+    cameraAllowed: perms.canUseCamera,
+    title: title,
+  );
+}
+
+/// The call buttons of a chat: joins the call already running there, or
+/// starts one (the other person in a 1-to-1 chat, everyone in a group).
+Future<void> callConversation(BuildContext context, Conversation conv, int meId, {required bool video}) async {
+  final running = context.read<CallController>().joinableIn(conv.id);
+  final title = conv.isGroup ? conv.displayTitle(meId) : null;
+  if (running != null) return joinCallFlow(context, running, title: title);
+  if (conv.isGroup) {
+    return startCallFlow(context, conversationId: conv.id, video: video, title: title);
+  }
+  final other = conv.otherMember(meId);
+  if (other == null) return;
+  return startCallFlow(context, conversationId: conv.id, calleeId: other.userId, video: video);
+}
+
+/// Green strip under the chat header while a call I can join runs there
+/// (UI-GUIDE §4.10): "Đang có cuộc gọi · Tham gia".
+class JoinCallBanner extends StatelessWidget {
+  const JoinCallBanner({super.key, required this.conversation, required this.meId});
+
+  final Conversation conversation;
+  final int meId;
+
+  @override
+  Widget build(BuildContext context) {
+    final call = context.select<CallController, CallInfo?>((c) => c.joinableIn(conversation.id));
+    final c = context.colors;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: call == null
+          ? const SizedBox(width: double.infinity)
+          : Semantics(
+              button: true,
+              label: 'Đang có cuộc gọi, ${call.present.where((p) => p.joined).length} người. Tham gia',
+              excludeSemantics: true,
+              child: Material(
+                color: c.success,
+                child: InkWell(
+                  onTap: () => joinCallFlow(
+                    context,
+                    call,
+                    title: conversation.isGroup ? conversation.displayTitle(meId) : null,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(AppSpacing.screen, AppSpacing.xs, AppSpacing.md, AppSpacing.xs),
+                      child: Row(
+                        children: [
+                          Icon(call.video ? Icons.videocam_rounded : Icons.call_rounded, size: 18, color: Colors.white),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              'Đang có cuộc gọi · ${call.present.where((p) => p.joined).length} người',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.bodySmall.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs + 2),
+                            decoration: const BoxDecoration(color: Colors.white, borderRadius: AppRadius.pillAll),
+                            child: Text(
+                              'Tham gia',
+                              style: AppText.bodySmall.copyWith(color: c.success, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+/// Joins a call running in a chat ("Đang có cuộc gọi · Tham gia").
+Future<void> joinCallFlow(BuildContext context, CallInfo call, {String? title}) async {
+  final calls = context.read<CallController>();
+  if (calls.active != null) {
+    AppSnack.show(context, 'Bạn đang trong một cuộc gọi khác.');
+    return;
+  }
+  final perms = await ensureCallPermissions(context, video: call.video);
+  if (perms == null) return;
+  await calls.joinCall(call.callId, cameraAllowed: perms.canUseCamera, title: title);
+}
+
+/// Hands the signed-in [ChatStore] to the [CallOverlay] above, so the call
+/// screens (which sit above the Navigator) can open the people picker.
+class CallChatLink extends StatefulWidget {
+  const CallChatLink({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<CallChatLink> createState() => _CallChatLinkState();
+}
+
+class _CallChatLinkState extends State<CallChatLink> {
+  _CallOverlayState? _overlay;
+  ChatStore? _store;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _overlay = context.findAncestorStateOfType<_CallOverlayState>();
+    _store = context.read<ChatStore>();
+    _overlay?._chatStore = _store;
+  }
+
+  @override
+  void dispose() {
+    if (_overlay?._chatStore == _store) _overlay?._chatStore = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// "Thêm người": the picker over the call screen, then `POST /calls/{id}/invite`.
+Future<void> openAddPeople(BuildContext context, ActiveCall call) async {
+  final calls = context.read<CallController>();
+  final store = context.findAncestorStateOfType<_CallOverlayState>()?._chatStore;
+  if (store == null) {
+    AppSnack.show(context, 'Chưa tải được danh sách mọi người, thử lại sau.');
+    return;
+  }
+  if (call.room <= 0) {
+    AppSnack.show(context, 'Cuộc gọi đã đủ $kMaxCallParticipants người.');
+    return;
+  }
+  await Navigator.of(context).push<void>(MaterialPageRoute(
+    builder: (_) => ChangeNotifierProvider.value(
+      value: store,
+      child: PeoplePickerPage.forCall(
+        inCall: {for (final p in call.info.present) p.userId},
+        room: call.room,
+        createsGroup: !call.group,
+        onInvite: calls.invite,
+      ),
+    ),
+  ));
 }
 
 /// Hosts the call UI above the app's Navigator (`MaterialApp.builder`): the
@@ -70,6 +237,9 @@ class CallOverlay extends StatefulWidget {
 
 class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
   StreamSubscription<String>? _notices;
+
+  /// Set by [CallChatLink] while someone is signed in.
+  ChatStore? _chatStore;
   final _navKey = GlobalKey<NavigatorState>();
 
   /// Snackbars over the call screen while it is open (the app's messenger
@@ -173,6 +343,7 @@ class _CallScreens extends StatelessWidget {
     if (incoming != null) return IncomingCallScreen(call: incoming);
     final call = calls.active;
     if (call == null) return const SizedBox.shrink();
+    if (call.group) return GroupCallScreen(call: call);
     final showVideo = call.video && (call.cameraOn || call.remoteVideoUids.isNotEmpty);
     return showVideo ? VideoCallScreen(call: call) : VoiceCallScreen(call: call);
   }
@@ -182,7 +353,7 @@ class _CallScreens extends StatelessWidget {
 CallParticipant? _peer(CallInfo info, int? meId) =>
     meId == null ? null : (info.other(meId) ?? info.participant(info.callerId));
 
-BoxDecoration _gradient() => const BoxDecoration(
+BoxDecoration callBackground() => const BoxDecoration(
       gradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
@@ -206,14 +377,21 @@ class IncomingCallScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final calls = context.read<CallController>();
-    final caller = call.participant(call.callerId) ?? _peer(call, calls.meId);
+    // Added to a running call: the person who added me is the one calling.
+    final caller = call.participant(call.actorId ?? call.callerId) ??
+        call.participant(call.callerId) ??
+        _peer(call, calls.meId);
     final name = caller?.displayName ?? 'Ai đó';
     final c = context.colors;
+    final kind = call.video ? 'video' : 'thoại';
+    final subtitle = call.isGroup
+        ? 'Cuộc gọi nhóm $kind · ${call.present.length} người'
+        : 'Cuộc gọi $kind đến…';
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: DecoratedBox(
-        decoration: _gradient(),
+        decoration: callBackground(),
         child: SafeArea(
           child: Column(
             children: [
@@ -231,9 +409,13 @@ class IncomingCallScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: AppSpacing.sm),
-              Text(
-                call.video ? 'Cuộc gọi video đến…' : 'Cuộc gọi thoại đến…',
-                style: AppText.body.copyWith(color: Colors.white70),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+                child: Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  style: AppText.body.copyWith(color: Colors.white70),
+                ),
               ),
               const Spacer(flex: 3),
               Padding(
@@ -450,12 +632,14 @@ class CallControlButton extends StatelessWidget {
   }
 }
 
-/// Mic · Loa · Camera row and the end button.
-class _Controls extends StatelessWidget {
-  const _Controls({required this.call, this.showSwitch = false});
+/// Mic · Loa · Camera · Thêm người row and the end button.
+class CallControls extends StatelessWidget {
+  const CallControls({super.key, required this.call, this.gap = AppSpacing.xl});
 
   final ActiveCall call;
-  final bool showSwitch;
+
+  /// Space between the row and the end button.
+  final double gap;
 
   @override
   Widget build(BuildContext context) {
@@ -465,7 +649,7 @@ class _Controls extends StatelessWidget {
       children: [
         Wrap(
           alignment: WrapAlignment.center,
-          spacing: AppSpacing.md,
+          spacing: AppSpacing.sm,
           runSpacing: AppSpacing.md,
           children: [
             CallControlButton(
@@ -486,15 +670,16 @@ class _Controls extends StatelessWidget {
               active: call.cameraOn,
               onTap: calls.toggleCamera,
             ),
-            if (showSwitch)
+            // Only someone in the call may ring more people.
+            if (call.canInvite(calls.meId))
               CallControlButton(
-                icon: Icons.cameraswitch_rounded,
-                label: 'Đổi camera',
-                onTap: calls.switchCamera,
+                icon: Icons.person_add_alt_1_rounded,
+                label: 'Thêm người',
+                onTap: () => openAddPeople(context, call),
               ),
           ],
         ),
-        const SizedBox(height: AppSpacing.xl),
+        SizedBox(height: gap),
         CallControlButton(
           icon: Icons.call_end_rounded,
           label: call.initiator && call.phase == CallPhase.outgoing ? 'Hủy' : 'Kết thúc',
@@ -507,8 +692,8 @@ class _Controls extends StatelessWidget {
   }
 }
 
-class _MinimizeButton extends StatelessWidget {
-  const _MinimizeButton();
+class CallMinimizeButton extends StatelessWidget {
+  const CallMinimizeButton({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -535,11 +720,11 @@ class VoiceCallScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: DecoratedBox(
-        decoration: _gradient(),
+        decoration: callBackground(),
         child: SafeArea(
           child: Column(
             children: [
-              const Align(alignment: Alignment.centerLeft, child: _MinimizeButton()),
+              const Align(alignment: Alignment.centerLeft, child: CallMinimizeButton()),
               const Spacer(),
               AppAvatar(name: name, url: peer?.avatarUrl, size: 120),
               const SizedBox(height: AppSpacing.xl),
@@ -558,7 +743,7 @@ class VoiceCallScreen extends StatelessWidget {
               const Spacer(flex: 2),
               Padding(
                 padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
-                child: _Controls(call: call),
+                child: CallControls(call: call),
               ),
             ],
           ),
@@ -645,7 +830,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                 child: remoteUid != null
                     ? media.remoteView(remoteUid)
                     : DecoratedBox(
-                        decoration: _gradient(),
+                        decoration: callBackground(),
                         child: Center(child: AppAvatar(name: name, url: peer?.avatarUrl, size: 120)),
                       ),
               ),
@@ -693,7 +878,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                           ),
                           child: Row(
                             children: [
-                              const _MinimizeButton(),
+                              const CallMinimizeButton(),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -708,13 +893,20 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                                   ],
                                 ),
                               ),
+                              if (call.cameraOn)
+                                IconButton(
+                                  tooltip: 'Đổi camera',
+                                  icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white),
+                                  onPressed: calls.switchCamera,
+                                ),
+                              const SizedBox(width: AppSpacing.xs),
                             ],
                           ),
                         ),
                         const Spacer(),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
-                          child: _Controls(call: call, showSwitch: call.cameraOn),
+                          child: CallControls(call: call),
                         ),
                       ],
                     ),
@@ -740,6 +932,9 @@ class MiniCallBar extends StatelessWidget {
     final c = context.colors;
     final calls = context.read<CallController>();
     final peer = _peer(call.info, calls.meId);
+    final label = call.group
+        ? (call.title ?? 'Cuộc gọi nhóm')
+        : (peer == null ? 'Đang trong cuộc gọi' : 'Đang trong cuộc gọi với ${peer.displayName}');
     return Material(
       color: c.success,
       child: InkWell(
@@ -763,7 +958,7 @@ class MiniCallBar extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              peer == null ? 'Đang trong cuộc gọi' : 'Đang trong cuộc gọi với ${peer.displayName}',
+                              label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),

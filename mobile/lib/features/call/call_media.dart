@@ -9,6 +9,12 @@ abstract class CallMediaListener {
   void onRemoteLeft(int uid);
   void onRemoteVideo(int uid, bool on);
 
+  /// [uid] turned their microphone off or on.
+  void onRemoteMuted(int uid, bool muted);
+
+  /// Who is talking right now; `0` is me.
+  void onSpeaking(Set<int> uids);
+
   /// The Agora token expires soon: fetch a new one and call [CallMedia.renewToken].
   void onTokenWillExpire();
   void onMediaError(String message);
@@ -43,6 +49,25 @@ class AgoraCallMedia extends CallMedia {
   RtcEngine? _engine;
   String? _channel;
 
+  // Agora reports my volume and the others' in separate callbacks.
+  Set<int> _localSpeaking = {};
+  Set<int> _remoteSpeaking = {};
+
+  void _onVolumes(List<AudioVolumeInfo> speakers) {
+    // Volume 0–255; above ~40 is someone talking rather than room noise.
+    final talking = {
+      for (final s in speakers)
+        if ((s.volume ?? 0) > 40 && (s.uid != 0 || (s.vad ?? 1) == 1)) s.uid ?? 0,
+    };
+    final local = speakers.any((s) => (s.uid ?? 0) == 0);
+    if (local) {
+      _localSpeaking = talking;
+    } else {
+      _remoteSpeaking = talking;
+    }
+    listener?.onSpeaking({..._localSpeaking, ..._remoteSpeaking});
+  }
+
   @override
   Future<bool> join(CallToken token, {required bool video}) async {
     final engine = createAgoraRtcEngine();
@@ -59,6 +84,8 @@ class AgoraCallMedia extends CallMedia {
         uid,
         state == RemoteVideoState.remoteVideoStateStarting || state == RemoteVideoState.remoteVideoStateDecoding,
       ),
+      onUserMuteAudio: (_, uid, muted) => listener?.onRemoteMuted(uid, muted),
+      onAudioVolumeIndication: (_, speakers, _, _) => _onVolumes(speakers),
       onTokenPrivilegeWillExpire: (_, _) => listener?.onTokenWillExpire(),
       onError: (err, msg) {
         // Warnings-level noise is common; only surface hard failures.
@@ -68,6 +95,8 @@ class AgoraCallMedia extends CallMedia {
       },
     ));
     await engine.enableAudio();
+    // Speaking indicator for group calls (the tile border).
+    await engine.enableAudioVolumeIndication(interval: 400, smooth: 3, reportVad: true);
     var cameraOk = false;
     if (video) {
       try {
@@ -101,6 +130,8 @@ class AgoraCallMedia extends CallMedia {
     final engine = _engine;
     _engine = null;
     _channel = null;
+    _localSpeaking = {};
+    _remoteSpeaking = {};
     if (engine == null) return;
     try {
       await engine.leaveChannel();

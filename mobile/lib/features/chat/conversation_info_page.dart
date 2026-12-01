@@ -116,16 +116,15 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Group calls come with P6.
                 _RoundAction(
                   icon: Icons.call_rounded,
                   label: 'Gọi thoại',
-                  onTap: other == null ? null : () => startCallFlow(context, conversationId: conv.id, calleeId: other.userId, video: false),
+                  onTap: other == null && !conv.isGroup ? null : () => callConversation(context, conv, me, video: false),
                 ),
                 _RoundAction(
                   icon: Icons.videocam_rounded,
                   label: 'Gọi video',
-                  onTap: other == null ? null : () => startCallFlow(context, conversationId: conv.id, calleeId: other.userId, video: true),
+                  onTap: other == null && !conv.isGroup ? null : () => callConversation(context, conv, me, video: true),
                 ),
                 if (conv.isGroup)
                   _RoundAction(icon: Icons.person_add_alt_1_rounded, label: 'Thêm người', onTap: () => _addPeople(conv))

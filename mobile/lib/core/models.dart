@@ -399,6 +399,12 @@ class CallParticipant {
   /// `INVITED`, `JOINED`, `DECLINED`, `LEFT` or `MISSED`.
   final String state;
 
+  bool get joined => state == 'JOINED';
+  bool get invited => state == 'INVITED';
+
+  /// In the call or still being rung.
+  bool get present => joined || invited;
+
   factory CallParticipant.fromJson(Map<String, dynamic> j) => CallParticipant(
         userId: _int(j['userId']),
         username: j['username'] as String? ?? '',
@@ -464,6 +470,12 @@ class CallInfo {
     }
     return null;
   }
+
+  /// People in the call or still being rung, in the server's order.
+  List<CallParticipant> get present => [for (final p in participants) if (p.present) p];
+
+  /// A group call: started in a group chat, or more than two people took part.
+  bool get isGroup => groupCall || participants.length > 2;
 
   /// The other person in a 1-to-1 call, seen from [meId].
   CallParticipant? other(int meId) {
