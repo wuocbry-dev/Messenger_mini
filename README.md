@@ -20,6 +20,7 @@ Messenger Mini is a university project for a web-based realtime messenger with a
 - Backend: Java 17, Spring Boot 3.3.5, Maven, Spring Data JPA, Spring Security, JWT (HS256), WebSocket/STOMP, Flyway, springdoc-openapi.
 - Database: MySQL 8.x.
 - Frontend: Vite, React 18, TypeScript.
+- Mobile: Flutter (Android) in `mobile/` — see [mobile/README.md](mobile/README.md).
 - Object storage: Cloudflare R2.
 - Voice media: Agora RTC SDK (Web SDK).
 
@@ -40,6 +41,7 @@ Client-server. Modular monolith backend (`com.team503.messenger`). Feature-based
 |   |-- src/main/java/com/team503/messenger/
 |   |-- src/main/resources/db/migration/  # Flyway migrations
 |-- frontend/                       # Vite + React + TypeScript
+|-- mobile/                         # Flutter Android client
 |   |-- src/app/                    # App layout & page routing
 |   |-- src/features/              # Feature modules
 |   |-- src/shared/                # UI primitives, API, hooks

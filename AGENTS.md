@@ -6,6 +6,7 @@ Messenger Mini is a university project for a web-based real-time messenger with 
 ## 2. Fixed Stack
 - Backend: Java, Spring Boot, Maven, Spring Web, Spring Data JPA/Hibernate, Spring Security, JWT, WebSocket/STOMP, Bean Validation, Flyway, springdoc-openapi, MySQL 8.x.
 - Frontend: Vite, React, TypeScript.
+- Mobile: Flutter (Android) client in `mobile/`, using the same REST and STOMP contracts as the web frontend.
 - Storage: Cloudflare R2 for file/image binaries; MySQL stores metadata only.
 - Voice: Agora RTC for media transport; Spring Boot owns authorization, call state, channel naming, token generation, and call history.
 
@@ -80,6 +81,14 @@ Controllers and WebSocket handlers call services. Services coordinate business r
 ## 16. Task Instructions
 - Task specification files are no longer kept in the repository.
 - Current direct user instructions are the source of truth for the task at hand.
+- Exception: the Flutter Android roadmap lives in `mobile/plan/` (step files `P0`–`P7`, `PROGRESS.md`, and `UI-GUIDE.md`, which every mobile screen must follow). Run it one step at a time with the `mobile-next` skill (`/mobile-next`), and keep `PROGRESS.md` up to date while working so the next session can resume.
+
+## 18. Commit Rules
+- Commit only through the `safe-commit` skill: every test and check for the changed areas must be green before committing.
+- Commit as `wuocbry-dev` <nguyenwuoc2004.dev@gmail.com>.
+- Commit messages must not name an AI agent or model (Claude, Opus, Sonnet, …) and must not carry agent `Co-Authored-By` or "Generated with" lines.
+- Do not use conventional-commit prefixes such as `feat:` or `fix(chat):`; write a short plain sentence.
+- The `.githooks/commit-msg` hook enforces the message rules. Enable it per clone with `git config core.hooksPath .githooks`. Never bypass it with `--no-verify`.
 
 ## 17. Forbidden Changes Without Approval
 Do not switch away from Spring Boot, Vite React TypeScript, MySQL, Flyway, WebSocket/STOMP, Cloudflare R2, Agora RTC, feature-based modular monolith architecture, or Spring Security + JWT unless the user explicitly approves the change.

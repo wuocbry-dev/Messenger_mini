@@ -1,0 +1,35 @@
+#!/bin/sh
+# Rejects commit messages that break the repository's commit rules:
+#   - no agent/model names and no agent Co-Authored-By / "Generated with" lines
+#   - no conventional-commit prefixes such as "feat:", "fix(chat):", "chore!:"
+# Enable once per clone with:  git config core.hooksPath .githooks
+
+msg_file="$1"
+
+# Ignore comment lines git adds to the editor template (they list file paths).
+body=$(grep -v '^#' "$msg_file")
+subject=$(printf '%s\n' "$body" | sed -n '/[^[:space:]]/{p;q;}')
+
+fail=0
+
+if printf '%s\n' "$body" | grep -iqE '(claude|anthropic|opus|sonnet|haiku|fable|chatgpt|gpt-[0-9]|copilot)'; then
+  echo "commit-msg: message must not mention an AI agent or model name." >&2
+  fail=1
+fi
+
+if printf '%s\n' "$body" | grep -iqE '^(co-authored-by:.*(noreply@anthropic|bot)|.*generated with )'; then
+  echo "commit-msg: remove agent attribution lines (Co-Authored-By / Generated with)." >&2
+  fail=1
+fi
+
+if printf '%s\n' "$subject" | grep -qE '^[A-Za-z]+(\([^)]*\))?!?:[[:space:]]'; then
+  echo "commit-msg: do not use 'type(scope):' prefixes. Write a plain sentence, e.g. 'Thêm upload ảnh cho app mobile'." >&2
+  fail=1
+fi
+
+if [ -z "$subject" ]; then
+  echo "commit-msg: empty commit message." >&2
+  fail=1
+fi
+
+exit $fail

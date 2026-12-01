@@ -17,6 +17,9 @@ dist/
 .vscode/
 *.iml
 
+# Claude Code local settings (personal, may hold permissions)
+.claude/settings.local.json
+
 # OS
 .DS_Store
 Thumbs.db

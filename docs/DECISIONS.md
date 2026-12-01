@@ -41,3 +41,9 @@ Status: Accepted
 
 Decision:
 Use Flyway migrations for schema evolution.
+
+## ADR-008 - Flutter Android client
+Status: Accepted
+
+Decision:
+Add a Flutter mobile client in `mobile/` that talks to the same Spring Boot REST API and native WebSocket/STOMP endpoint (`/ws`) as the web client. The backend is unchanged. The first version covers auth, conversations, realtime chat, typing, receipts, presence and profile; attachments and Agora voice calls come later.
