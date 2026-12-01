@@ -186,11 +186,13 @@ void main() {
       expect(app.auth.status, AuthStatus.signedIn);
     });
 
-    screenTest('hộp thoại đổi tên', (tester, config) async {
+    screenTest('nhóm Tài khoản có Sửa hồ sơ và Đổi mật khẩu', (tester, config) async {
       await pumpScreen(tester, const HomePage(initialTab: 2), config: config);
+      expect(find.text('Sửa hồ sơ'), findsOneWidget);
+      expect(find.text('Đổi mật khẩu'), findsOneWidget);
       await tester.tap(find.text('Trần Minh Anh'));
       await pumpFrames(tester);
-      expect(find.text('Đổi tên hiển thị'), findsWidgets);
+      expect(find.widgetWithText(AppBar, 'Sửa hồ sơ'), findsOneWidget);
     });
   });
 

@@ -12,15 +12,26 @@ class AppAvatar extends StatelessWidget {
     this.size = 48,
     this.online = false,
     this.ringColor,
+    this.image,
+    this.onImageError,
   });
 
   final String name;
+
+  /// Presigned avatar URL from the backend. Short-lived: never stored.
   final String? url;
   final double size;
   final bool online;
 
   /// Border around the online dot; defaults to the surface color.
   final Color? ringColor;
+
+  /// Local picture (e.g. a photo picked but not saved yet); wins over [url].
+  final ImageProvider? image;
+
+  /// Called after a frame when the photo fails to load, so the owner can
+  /// fetch a fresh URL (presigned URLs expire). Owners should throttle.
+  final VoidCallback? onImageError;
 
   static String initials(String name) {
     final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
@@ -42,7 +53,7 @@ class AppAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final bg = c.avatarPalette[colorIndex(name, c.avatarPalette.length)];
-    final hasUrl = url != null && url!.isNotEmpty;
+    final provider = image ?? (url != null && url!.isNotEmpty ? NetworkImage(url!) : null);
     final fallback = Container(
       color: bg,
       alignment: Alignment.center,
@@ -68,14 +79,19 @@ class AppAvatar extends StatelessWidget {
             ClipOval(
               child: SizedBox.square(
                 dimension: size,
-                child: hasUrl
-                    ? Image.network(
-                        url!,
+                child: provider == null
+                    ? fallback
+                    : Image(
+                        image: provider,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => fallback,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) {
+                          final report = onImageError;
+                          if (report != null) WidgetsBinding.instance.addPostFrameCallback((_) => report());
+                          return fallback;
+                        },
                         loadingBuilder: (_, child, progress) => progress == null ? child : fallback,
-                      )
-                    : fallback,
+                      ),
               ),
             ),
             if (online)
@@ -108,6 +124,7 @@ class AppGroupAvatar extends StatelessWidget {
     this.size = 48,
     this.online = false,
     this.ringColor,
+    this.onImageError,
   });
 
   final List<String> names;
@@ -115,6 +132,7 @@ class AppGroupAvatar extends StatelessWidget {
   final double size;
   final bool online;
   final Color? ringColor;
+  final VoidCallback? onImageError;
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +152,9 @@ class AppGroupAvatar extends StatelessWidget {
             Positioned(
               top: 0,
               right: 0,
-              child: ExcludeSemantics(child: AppAvatar(name: nameAt(1), url: urlAt(1), size: inner)),
+              child: ExcludeSemantics(
+                child: AppAvatar(name: nameAt(1), url: urlAt(1), size: inner, onImageError: onImageError),
+              ),
             ),
             Positioned(
               left: 0,
@@ -142,7 +162,9 @@ class AppGroupAvatar extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(2),
                 decoration: BoxDecoration(color: ring, shape: BoxShape.circle),
-                child: ExcludeSemantics(child: AppAvatar(name: nameAt(0), url: urlAt(0), size: inner - 4)),
+                child: ExcludeSemantics(
+                  child: AppAvatar(name: nameAt(0), url: urlAt(0), size: inner - 4, onImageError: onImageError),
+                ),
               ),
             ),
             if (online)

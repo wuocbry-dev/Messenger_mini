@@ -1,12 +1,18 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../shared/ui/ui.dart';
 import 'auth_controller.dart';
+import 'password_pages.dart';
 
 /// Shared frame for the sign-in screens (UI-GUIDE §4.1): a centered column
 /// at most 420 wide that scrolls when the keyboard opens, with an optional
 /// footer pinned to the bottom when there is room.
+///
+/// The column is at least as tall as the screen and grows with its content
+/// (error lines included), so it never overflows.
 class AuthFrame extends StatelessWidget {
   const AuthFrame({super.key, required this.children, this.footer, this.appBar});
 
@@ -19,34 +25,33 @@ class AuthFrame extends StatelessWidget {
     return Scaffold(
       appBar: appBar,
       body: SafeArea(
-        child: CustomScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: AppSpacing.formMaxWidth),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ...children,
-                        if (footer != null) ...[
-                          const Spacer(),
-                          const SizedBox(height: AppSpacing.xl),
-                          footer!,
-                          const SizedBox(height: AppSpacing.sm),
-                        ] else
-                          const SizedBox(height: AppSpacing.xl),
-                      ],
-                    ),
-                  ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Center a column at most 420 wide without loosening the height
+            // constraint, so the footer can sit at the bottom.
+            final side = math.max(AppSpacing.xl, (box.maxWidth - AppSpacing.formMaxWidth) / 2 + AppSpacing.xl);
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.symmetric(horizontal: side),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+                    if (footer != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.xl, bottom: AppSpacing.sm),
+                        child: footer,
+                      )
+                    else
+                      const SizedBox(height: AppSpacing.xl),
+                  ],
                 ),
               ),
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -156,7 +161,20 @@ class _LoginPageState extends State<LoginPage> {
             ),
           ),
         ),
-        const SizedBox(height: AppSpacing.xl),
+        Align(
+          alignment: Alignment.centerRight,
+          child: AppButton.text(
+            label: 'Quên mật khẩu?',
+            onPressed: _busy
+                ? null
+                : () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => ForgotPasswordPage(
+                        initialEmail: _user.text.contains('@') ? _user.text.trim() : null,
+                      ),
+                    )),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
         AppButton(label: 'Đăng nhập', loading: _busy, onPressed: _submit),
       ],
     );

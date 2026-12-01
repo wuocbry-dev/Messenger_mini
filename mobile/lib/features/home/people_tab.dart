@@ -100,7 +100,14 @@ class _PeopleTabState extends State<PeopleTab> {
     final online = store.isOnline(u.id);
     final c = context.colors;
     return UserTile(
-      avatar: AppAvatar(name: u.displayName, url: u.avatarUrl, size: 48, online: online, ringColor: c.bg),
+      avatar: AppAvatar(
+        name: u.displayName,
+        url: u.avatarUrl,
+        size: 48,
+        online: online,
+        ringColor: c.bg,
+        onImageError: store.avatarFailed,
+      ),
       name: u.displayName,
       status: online ? 'Đang hoạt động' : formatLastSeen(store.lastSeen(u.id)),
       online: online,

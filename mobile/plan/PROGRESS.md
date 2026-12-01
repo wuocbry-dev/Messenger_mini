@@ -10,7 +10,7 @@ Trạng thái hợp lệ: `Chưa làm` · `Đang làm` · `Xong`
 |---|---|---|---|---|
 | P0 | [P0-nen-tang.md](P0-nen-tang.md) | Xong | 2026-12-01 | Thêm client Flutter Android bản v1 và lộ trình mobile |
 | P1 | [P1-giao-dien-nen.md](P1-giao-dien-nen.md) | Xong | 2026-12-01 | Làm lại giao diện app mobile theo design system mới |
-| P2 | [P2-tai-khoan.md](P2-tai-khoan.md) | Chưa làm | | |
+| P2 | [P2-tai-khoan.md](P2-tai-khoan.md) | Xong | 2026-12-01 | Thêm quên mật khẩu, sửa hồ sơ và ảnh đại diện cho app mobile |
 | P3 | [P3-chat-day-du.md](P3-chat-day-du.md) | Chưa làm | | |
 | P4 | [P4-anh-va-file.md](P4-anh-va-file.md) | Chưa làm | | |
 | P5 | [P5-goi-1-1.md](P5-goi-1-1.md) | Chưa làm | | |
@@ -96,7 +96,40 @@ Mỗi bước có một mục bên dưới. Agent ghi lại:
     Kotlin incremental cache hỏng khi build plugin.
 
 ### P2
-_Chưa bắt đầu._
+- **Bắt đầu:** 2026-12-01
+- **Đã xong:** 1, 2, 3, 4, 5, 6, 7, giao diện, test, README
+- **Đang dở:** Không.
+- **Kết quả kiểm tra:** `flutter analyze`: No issues found. `flutter test`: 159 passed (thêm
+  `test/upload_service_test.dart`, `test/ui/account_screens_test.dart`). `flutter test screenshot_test
+  --update-goldens`: 48 ảnh. `flutter build apk --debug`: thành công. Đã cài APK lên emulator-5554 và mở app.
+- **Soát giao diện:** Đã chụp và mở xem: đăng nhập (có "Quên mật khẩu?"), Quên mật khẩu (form, đã gửi),
+  Đặt mật khẩu mới (lỗi validate), Sửa hồ sơ (ban đầu, bottom sheet chọn ảnh, sau khi chọn ảnh + đổi tên),
+  Cài đặt (nhóm Tài khoản). Đã sửa sau khi xem ảnh:
+  - `AuthFrame` tràn 14px khi form hiện lỗi trên màn thấp (intrinsic height của ô nhập không tính dòng lỗi)
+    → viết lại bằng `LayoutBuilder` + `minHeight` + `spaceBetween`.
+  - Bản sửa đầu dùng `Center` làm mất `minHeight`, nội dung bị đẩy xuống giữa màn → bỏ `Center`, căn ngang
+    bằng padding tính từ bề rộng.
+- **Cần thử tay:**
+  - Đổi avatar trên app (chụp ảnh + chọn thư viện) rồi xem trên web; gỡ ảnh. Cần backend có cấu hình R2.
+  - Quên mật khẩu: nhận email thật, dán link vào app, đặt mật khẩu mới, đăng nhập lại.
+  - Đổi mật khẩu từ Cài đặt: sau khi đặt xong app về màn đăng nhập (backend thu hồi mọi phiên).
+  - Android 13+: chọn ảnh mở photo picker hệ thống, không hỏi quyền đọc ảnh; chụp ảnh hỏi quyền CAMERA.
+  - Avatar người khác hiện ở danh sách / chat; để quá 15 phút (hết hạn URL) rồi mở lại vẫn hiện.
+- **Ghi chú cho bước sau:**
+  - Upload dùng chung cho P4: `context.read<UploadService>().upload(fileName:, bytes:, mimeType:, onProgress:)`
+    → `UploadedFile.objectKey` / `fileId`. Kiểm tra trước: `UploadService.validate(...)`, `mimeTypeFor(name)`.
+  - Chọn ảnh: `ImageSourcePicker` / `DeviceImagePicker` (`lib/features/user/image_source_picker.dart`), đã bật
+    photo picker Android ở `main`. Test dùng picker giả.
+  - `AppAvatar` có `image:` (ảnh cục bộ) và `onImageError:`; danh sách gọi `ChatStore.avatarFailed`, của mình gọi
+    `AuthController.reloadMe` (đều giới hạn 1 lần/phút).
+  - `AuthController`: `requestPasswordReset`, `resetPassword`, `signOutLocally`, `updateProfile`, `reloadMe`;
+    `parseResetToken()` nhận cả link `?token=` lẫn mã.
+  - `AppTextField` có `trailing:` (nút ở cuối ô) và `validateOnChange`.
+  - Fake backend test có thêm `/files`, PUT R2 (`r2PutStatus`), `PATCH /users/me/profile`, `/auth/password/*`
+    (token hợp lệ: `good-token`) và ghi lại `requests`.
+  - Thêm dependency: `image_picker`, `image_picker_android`, `image_picker_platform_interface`.
+    Manifest: quyền `CAMERA` + `uses-feature camera required=false` + query `IMAGE_CAPTURE`.
+  - Hộp thoại đổi tên ở Cài đặt đã bỏ, thay bằng màn Sửa hồ sơ.
 
 ### P3
 _Chưa bắt đầu._

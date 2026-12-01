@@ -8,16 +8,20 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:messenger_mini/core/models.dart' show Conversation;
+import 'package:messenger_mini/core/models.dart' show AppUser, Conversation;
 import 'package:messenger_mini/features/auth/auth_controller.dart';
 import 'package:messenger_mini/features/auth/auth_pages.dart';
+import 'package:messenger_mini/features/auth/password_pages.dart';
 import 'package:messenger_mini/features/chat/chat_page.dart';
 import 'package:messenger_mini/features/home/home_page.dart';
+import 'package:messenger_mini/features/user/edit_profile_page.dart';
+import 'package:messenger_mini/features/user/image_source_picker.dart';
 import 'package:messenger_mini/main.dart';
 
 import '../test/ui/harness.dart';
@@ -57,6 +61,15 @@ Conversation _directPlaceholder() => Conversation.fromJson({
       ],
     });
 
+class _FakePicker implements ImageSourcePicker {
+  _FakePicker([this.image]);
+
+  final PickedImage? image;
+
+  @override
+  Future<PickedImage?> pick({required bool camera}) async => image;
+}
+
 void main() {
   setUpAll(loadAppFonts);
 
@@ -72,6 +85,26 @@ void main() {
 
   shot('03_register', (tester, config) async {
     await pumpScreen(tester, const RegisterPage(), config: config, authStatus: AuthStatus.signedOut, withStore: false);
+  });
+
+  shot('06_forgot_password', (tester, config) async {
+    await pumpScreen(tester, const ForgotPasswordPage(),
+        config: config, authStatus: AuthStatus.signedOut, withStore: false);
+  });
+
+  shot('07_forgot_password_sent', (tester, config) async {
+    await pumpScreen(tester, const ForgotPasswordPage(initialEmail: 'minhanh@example.com'),
+        config: config, authStatus: AuthStatus.signedOut, withStore: false);
+    await tester.tap(find.widgetWithText(FilledButton, 'Gửi liên kết'));
+    await pumpFrames(tester);
+  });
+
+  shot('08_reset_password_errors', (tester, config) async {
+    await pumpScreen(tester, const ResetPasswordPage(),
+        config: config, authStatus: AuthStatus.signedOut, withStore: false);
+    await tester.enterText(find.byType(TextFormField).at(1), 'abc');
+    await tester.tap(find.widgetWithText(FilledButton, 'Đặt mật khẩu mới'));
+    await pumpFrames(tester);
   });
 
   shot('04_splash', (tester, config) async {
@@ -126,9 +159,28 @@ void main() {
     await pumpFrames(tester);
   });
 
-  shot('33_settings_rename_dialog', (tester, config) async {
-    await pumpScreen(tester, const HomePage(initialTab: 2), config: config);
-    await tester.tap(find.text('Trần Minh Anh'));
+  shot('34_edit_profile', (tester, config) async {
+    await pumpScreen(tester, EditProfilePage(picker: _FakePicker()), config: config, withStore: false);
+  });
+
+  shot('35_edit_profile_photo_sheet', (tester, config) async {
+    await pumpScreen(tester, EditProfilePage(picker: _FakePicker()),
+        config: config, withStore: false, me: AppUser.fromJson({...meJson, 'avatarObjectKey': 'k'}));
+    await tester.tap(find.bySemanticsLabel('Đổi ảnh đại diện'));
+    await pumpFrames(tester);
+  });
+
+  shot('36_edit_profile_changed', (tester, config) async {
+    final bytes = File('screenshot_test/fixtures/avatar.png').readAsBytesSync();
+    await pumpScreen(tester, EditProfilePage(picker: _FakePicker(PickedImage(name: 'a.png', bytes: bytes))),
+        config: config, withStore: false);
+    await tester.tap(find.bySemanticsLabel('Đổi ảnh đại diện'));
+    await pumpFrames(tester);
+    await tester.tap(find.text('Chọn từ thư viện'));
+    await pumpFrames(tester);
+    await tester.enterText(find.byType(TextFormField), 'Minh Anh');
+    // Decode the picked image outside the fake clock so it shows up.
+    await tester.runAsync(() => precacheImage(MemoryImage(bytes), tester.element(find.byType(EditProfilePage))));
     await pumpFrames(tester);
   });
 

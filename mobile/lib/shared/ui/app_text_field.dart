@@ -24,6 +24,8 @@ class AppTextField extends StatefulWidget {
     this.maxLength,
     this.textCapitalization = TextCapitalization.none,
     this.focusNode,
+    this.trailing,
+    this.validateOnChange = false,
   });
 
   final String hint;
@@ -44,6 +46,12 @@ class AppTextField extends StatefulWidget {
   final int? maxLength;
   final TextCapitalization textCapitalization;
   final FocusNode? focusNode;
+
+  /// Widget at the end of the field (not used with [password]).
+  final Widget? trailing;
+
+  /// Re-validate on every keystroke once the user has typed.
+  final bool validateOnChange;
 
   @override
   State<AppTextField> createState() => _AppTextFieldState();
@@ -70,6 +78,7 @@ class _AppTextFieldState extends State<AppTextField> {
       onChanged: widget.onChanged,
       autofillHints: widget.autofillHints,
       validator: widget.validator,
+      autovalidateMode: widget.validateOnChange ? AutovalidateMode.onUserInteraction : null,
       maxLength: widget.maxLength,
       maxLengthEnforcement: MaxLengthEnforcement.enforced,
       style: AppText.body.copyWith(color: c.textPrimary),
@@ -87,7 +96,7 @@ class _AppTextFieldState extends State<AppTextField> {
                 icon: Icon(_hidden ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: 20),
                 onPressed: () => setState(() => _hidden = !_hidden),
               )
-            : null,
+            : widget.trailing,
       ),
     );
   }

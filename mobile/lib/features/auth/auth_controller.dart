@@ -80,13 +80,54 @@ class AuthController extends ChangeNotifier {
     _set(AuthStatus.signedOut);
   }
 
-  Future<void> updateDisplayName(String displayName) async {
+  /// Asks the backend to email a reset link. The backend answers 202 whether
+  /// or not the email exists, so the UI must stay neutral.
+  Future<void> requestPasswordReset(String email) async {
+    await _api.postPublic('/api/v1/auth/password/forgot', {'email': email.trim()});
+  }
+
+  /// Sets a new password with the token from the reset email. The backend
+  /// also revokes every refresh token of that account.
+  Future<void> resetPassword({required String token, required String newPassword}) async {
+    await _api.postPublic('/api/v1/auth/password/reset', {'token': token, 'newPassword': newPassword});
+  }
+
+  /// Signs out on this device only (after a password reset the server has
+  /// already revoked the session).
+  Future<void> signOutLocally() async {
+    _realtime.disconnect();
+    await _api.clearSession();
+    me = null;
+    _set(AuthStatus.signedOut);
+  }
+
+  /// `PATCH /users/me/profile`. [avatarObjectKey]: the current key to keep
+  /// the photo, a new key to change it, or `""` to remove it.
+  Future<void> updateProfile({required String displayName, required String avatarObjectKey}) async {
     final res = await _api.patch('/api/v1/users/me/profile', {
       'displayName': displayName.trim(),
-      'avatarObjectKey': me?.avatarObjectKey,
+      'avatarObjectKey': avatarObjectKey,
     });
     me = AppUser.fromJson(res as Map<String, dynamic>);
     notifyListeners();
+  }
+
+  DateTime? _lastReload;
+
+  /// Fetches the user again, e.g. when the short-lived avatar URL expired.
+  /// At most once a minute.
+  Future<void> reloadMe() async {
+    final now = DateTime.now();
+    if (status != AuthStatus.signedIn) return;
+    if (_lastReload != null && now.difference(_lastReload!) < const Duration(minutes: 1)) return;
+    _lastReload = now;
+    try {
+      final res = await _api.get('/api/v1/users/me');
+      me = AppUser.fromJson(res as Map<String, dynamic>);
+      notifyListeners();
+    } catch (_) {
+      // Keep the initials; try again on the next failure after the cooldown.
+    }
   }
 
   Future<void> _startSession(Map<String, dynamic> auth) async {
@@ -113,4 +154,13 @@ class AuthController extends ChangeNotifier {
     status = s;
     notifyListeners();
   }
+}
+
+/// The reset email holds a link like `https://app/reset-password?token=abc`.
+/// Accepts that link or the bare token and returns the token.
+String parseResetToken(String input) {
+  final text = input.trim();
+  final match = RegExp(r'[?&]token=([^&#\s]+)').firstMatch(text);
+  if (match != null) return Uri.decodeQueryComponent(match.group(1)!);
+  return text;
 }

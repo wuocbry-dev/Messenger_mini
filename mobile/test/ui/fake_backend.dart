@@ -38,7 +38,16 @@ class FakeBackend {
   final FakeMode mode;
   final DateTime now;
 
-  late final MockClient client = MockClient(_handle);
+  late final MockClient client = MockClient((req) async {
+    requests.add(req);
+    return _handle(req);
+  });
+
+  /// Every request the app sent, in order.
+  final requests = <http.Request>[];
+
+  /// Answer for `PUT` to the presigned R2 URL.
+  int r2PutStatus = 200;
 
   String _at(Duration ago) => now.subtract(ago).toUtc().toIso8601String();
 
@@ -189,6 +198,35 @@ class FakeBackend {
 
   Future<http.Response> _handle(http.Request req) async {
     final path = req.url.path;
+    if (req.url.host == 'r2.example.com') return http.Response('', r2PutStatus);
+    if (req.method == 'POST' && path == '/api/v1/auth/password/forgot') return http.Response('', 202);
+    if (req.method == 'POST' && path == '/api/v1/auth/password/reset') {
+      final token = (jsonDecode(req.body) as Map<String, dynamic>)['token'];
+      return token == 'good-token'
+          ? http.Response('', 204)
+          : _json(400, {'code': 'INVALID_RESET_TOKEN', 'message': 'invalid'});
+    }
+    if (req.method == 'POST' && path == '/api/v1/files') {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      return _json(201, {
+        'fileId': 99,
+        'objectKey': 'messenger/u1/new-avatar.jpg',
+        'originalName': body['originalName'],
+        'mimeType': body['mimeType'],
+        'sizeBytes': body['sizeBytes'],
+        'uploadUrl': 'https://r2.example.com/bucket/messenger/u1/new-avatar.jpg?sig=1',
+        'uploadUrlExpiresInSeconds': 900,
+      });
+    }
+    if (req.method == 'PATCH' && path == '/api/v1/users/me/profile') {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      final key = body['avatarObjectKey'] as String?;
+      return _json(200, {
+        ...meJson,
+        'displayName': body['displayName'],
+        'avatarObjectKey': (key == null || key.isEmpty) ? null : key,
+      });
+    }
     if (mode == FakeMode.error && req.method == 'GET' && path != '/api/v1/users/me') {
       return _json(500, {'code': 'INTERNAL_ERROR', 'message': 'boom'});
     }

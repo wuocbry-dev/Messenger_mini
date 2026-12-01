@@ -1,7 +1,7 @@
 /// Shared widgets. Screens compose these instead of drawing their own.
 library;
 
-export '../errors.dart' show friendlyError;
+export '../errors.dart' show friendlyError, kGenericError, kNetworkError;
 export '../format.dart';
 export '../theme/theme.dart';
 export 'app_avatar.dart';

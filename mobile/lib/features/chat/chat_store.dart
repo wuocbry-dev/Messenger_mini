@@ -123,6 +123,17 @@ class ChatStore extends ChangeNotifier {
 
   Set<int> typingIn(int conversationId) => _typing[conversationId]?.keys.toSet() ?? const {};
 
+  DateTime? _lastAvatarRefresh;
+
+  /// A presigned avatar URL failed (most likely expired): reload users and
+  /// conversations for fresh URLs, at most once a minute.
+  void avatarFailed() {
+    final now = DateTime.now();
+    if (_lastAvatarRefresh != null && now.difference(_lastAvatarRefresh!) < const Duration(minutes: 1)) return;
+    _lastAvatarRefresh = now;
+    refreshAll();
+  }
+
   /// Conversations whose newest message I have not read (tab badge).
   int get unreadCount => conversations.where(isUnread).length;
 

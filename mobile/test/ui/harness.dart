@@ -9,6 +9,7 @@ import 'package:messenger_mini/core/models.dart';
 import 'package:messenger_mini/core/realtime.dart';
 import 'package:messenger_mini/features/auth/auth_controller.dart';
 import 'package:messenger_mini/features/chat/chat_store.dart';
+import 'package:messenger_mini/features/file/upload_service.dart';
 import 'package:messenger_mini/shared/theme/theme.dart';
 
 import 'fake_backend.dart';
@@ -66,6 +67,7 @@ Future<TestApp> pumpScreen(
   bool withStore = true,
   bool connected = true,
   bool settle = true,
+  AppUser? me,
 }) async {
   FlutterSecureStorage.setMockInitialValues({});
   SharedPreferences.setMockInitialValues({});
@@ -77,7 +79,7 @@ Future<TestApp> pumpScreen(
   final api = ApiClient(client: fake.client);
   final realtime = RealtimeService(api)..connected.value = connected;
   final auth = AuthController(api, realtime)..status = authStatus;
-  if (authStatus == AuthStatus.signedIn) auth.me = fakeMe;
+  if (authStatus == AuthStatus.signedIn) auth.me = me ?? fakeMe;
   final theme = ThemeController(initial: config.dark ? ThemeMode.dark : ThemeMode.light);
   final app = TestApp._(fake, api, realtime, auth, theme);
 
@@ -94,6 +96,7 @@ Future<TestApp> pumpScreen(
       providers: [
         Provider.value(value: api),
         Provider.value(value: realtime),
+        Provider.value(value: UploadService(api, client: fake.client)),
         ChangeNotifierProvider.value(value: auth),
         ChangeNotifierProvider.value(value: theme),
       ],

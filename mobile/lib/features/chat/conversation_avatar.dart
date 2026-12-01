@@ -23,6 +23,7 @@ class ConversationAvatar extends StatelessWidget {
         urls: others.map((m) => m.avatarUrl).toList(),
         size: size,
         online: others.any((m) => store.isOnline(m.userId)),
+        onImageError: store.avatarFailed,
       );
     }
     final other = conversation.otherMember(me);
@@ -31,6 +32,7 @@ class ConversationAvatar extends StatelessWidget {
       url: other?.avatarUrl,
       size: size,
       online: other != null && store.isOnline(other.userId),
+      onImageError: store.avatarFailed,
     );
   }
 }

@@ -4,24 +4,15 @@ import 'package:provider/provider.dart';
 import '../../core/config.dart';
 import '../../shared/ui/ui.dart';
 import '../auth/auth_controller.dart';
+import '../auth/password_pages.dart';
+import '../user/edit_profile_page.dart';
 
-/// Settings tab (UI-GUIDE §4.9). Rows without a working feature yet
-/// (edit profile with photo, change password, notifications) arrive in P2 and P7.
+/// Settings tab (UI-GUIDE §4.9). Notifications arrive in P7.
 class SettingsTab extends StatelessWidget {
   const SettingsTab({super.key});
 
-  Future<void> _editName(BuildContext context, String current) async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _EditNameDialog(initial: current),
-    );
-    if (name == null || name.trim() == current.trim() || !context.mounted) return;
-    try {
-      await context.read<AuthController>().updateDisplayName(name);
-      if (context.mounted) AppSnack.show(context, 'Đã đổi tên hiển thị.');
-    } catch (e) {
-      if (context.mounted) AppSnack.error(context, e);
-    }
+  void _open(BuildContext context, Widget page) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
   }
 
   void _pickTheme(BuildContext context) {
@@ -75,12 +66,17 @@ class SettingsTab extends StatelessWidget {
             shape: RoundedRectangleBorder(borderRadius: AppRadius.lgAll, side: BorderSide(color: c.border)),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: () => _editName(context, me.displayName),
+              onTap: () => _open(context, const EditProfilePage()),
               child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 child: Row(
                   children: [
-                    AppAvatar(name: me.displayName, url: me.avatarUrl, size: 72),
+                    AppAvatar(
+                      name: me.displayName,
+                      url: me.avatarUrl,
+                      size: 72,
+                      onImageError: context.read<AuthController>().reloadMe,
+                    ),
                     const SizedBox(width: AppSpacing.lg),
                     Expanded(
                       child: Column(
@@ -109,15 +105,27 @@ class SettingsTab extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: AppSpacing.sm),
-                    Tooltip(
-                      message: 'Đổi tên hiển thị',
-                      child: Icon(Icons.edit_rounded, size: 20, color: c.textMuted),
-                    ),
+                    Icon(Icons.chevron_right_rounded, size: 24, color: c.textMuted),
                   ],
                 ),
               ),
             ),
           ),
+        ),
+        const SectionHeader('Tài khoản'),
+        SettingsGroup(
+          children: [
+            SettingsRow(
+              icon: Icons.person_outline_rounded,
+              label: 'Sửa hồ sơ',
+              onTap: () => _open(context, const EditProfilePage()),
+            ),
+            SettingsRow(
+              icon: Icons.lock_outline_rounded,
+              label: 'Đổi mật khẩu',
+              onTap: () => _open(context, ForgotPasswordPage(initialEmail: me.email, changingPassword: true)),
+            ),
+          ],
         ),
         const SectionHeader('Ứng dụng'),
         SettingsGroup(
@@ -139,62 +147,6 @@ class SettingsTab extends StatelessWidget {
             label: 'Đăng xuất',
             icon: Icons.logout_rounded,
             onPressed: () => _logout(context),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _EditNameDialog extends StatefulWidget {
-  const _EditNameDialog({required this.initial});
-
-  final String initial;
-
-  @override
-  State<_EditNameDialog> createState() => _EditNameDialogState();
-}
-
-class _EditNameDialogState extends State<_EditNameDialog> {
-  late final _controller = TextEditingController(text: widget.initial);
-  final _form = GlobalKey<FormState>();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    if (_form.currentState!.validate()) Navigator.of(context).pop(_controller.text.trim());
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Đổi tên hiển thị'),
-      content: Form(
-        key: _form,
-        child: AppTextField(
-          controller: _controller,
-          hint: 'Tên hiển thị',
-          autofocus: true,
-          maxLength: 100,
-          textCapitalization: TextCapitalization.words,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _save(),
-          validator: (v) => (v == null || v.trim().isEmpty) ? 'Nhập tên hiển thị' : null,
-        ),
-      ),
-      actionsPadding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg),
-      actions: [
-        AppButton.text(label: 'Hủy', onPressed: () => Navigator.of(context).pop()),
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: _controller,
-          builder: (_, value, _) => AppButton(
-            label: 'Lưu',
-            expand: false,
-            onPressed: value.text.trim().isEmpty || value.text.trim() == widget.initial.trim() ? null : _save,
           ),
         ),
       ],

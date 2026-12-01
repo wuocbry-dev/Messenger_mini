@@ -32,6 +32,7 @@ const Map<String, String> kErrorMessages = {
   'FILE_TOO_LARGE': 'Tệp quá lớn.',
   'UNSUPPORTED_MIME_TYPE': 'Định dạng tệp này chưa được hỗ trợ.',
   'NOT_FILE_OWNER': 'Bạn không có quyền dùng tệp này.',
+  'UPLOAD_FAILED': 'Tải tệp lên không thành công, vui lòng thử lại.',
   'STORAGE_UNAVAILABLE': 'Kho lưu trữ tệp đang gặp sự cố, vui lòng thử lại sau.',
   // Calls
   'CALL_NOT_FOUND': 'Cuộc gọi không còn tồn tại.',

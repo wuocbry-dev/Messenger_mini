@@ -298,7 +298,11 @@ class _ChatPageState extends State<ChatPage> {
       itemCount: lead + _messages.length + (_loadingMore ? 1 : 0),
       itemBuilder: (context, index) {
         if (index < lead) {
-          return TypingBubble(name: typingMember?.displayName ?? 'Ai đó', avatarUrl: typingMember?.avatarUrl);
+          return TypingBubble(
+            name: typingMember?.displayName ?? 'Ai đó',
+            avatarUrl: typingMember?.avatarUrl,
+            onAvatarError: store.avatarFailed,
+          );
         }
         final i = index - lead;
         if (i == _messages.length) {
@@ -321,6 +325,7 @@ class _ChatPageState extends State<ChatPage> {
           senderAvatarUrl: conv.members.where((m) => m.userId == msg.senderId).firstOrNull?.avatarUrl,
           showTime: _timeShown.contains(msg.id),
           status: i == myLatest ? _statusFor(msg, conv) : null,
+          onAvatarError: store.avatarFailed,
           onTap: () => setState(() {
             if (!_timeShown.remove(msg.id)) _timeShown.add(msg.id);
           }),

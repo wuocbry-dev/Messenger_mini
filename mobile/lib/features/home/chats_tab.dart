@@ -71,7 +71,12 @@ class _ChatsTabState extends State<ChatsTab> {
       children: [
         TabHeader(
           title: 'Đoạn chat',
-          leading: me == null ? null : AppAvatar(name: me.displayName, url: me.avatarUrl, size: 32),
+          leading: me == null ? null : AppAvatar(
+                  name: me.displayName,
+                  url: me.avatarUrl,
+                  size: 32,
+                  onImageError: context.read<AuthController>().reloadMe,
+                ),
           actions: [
             AppIconButton(icon: Icons.edit_outlined, tooltip: 'Tin nhắn mới', onPressed: widget.onFindPeople),
           ],
@@ -126,7 +131,14 @@ class _ActiveRow extends StatelessWidget {
                   width: 64,
                   child: Column(
                     children: [
-                      AppAvatar(name: u.displayName, url: u.avatarUrl, size: 56, online: true, ringColor: c.bg),
+                      AppAvatar(
+                        name: u.displayName,
+                        url: u.avatarUrl,
+                        size: 56,
+                        online: true,
+                        ringColor: c.bg,
+                        onImageError: context.read<ChatStore>().avatarFailed,
+                      ),
                       const SizedBox(height: AppSpacing.xs),
                       Text(
                         shortName(u.displayName),
@@ -180,7 +192,7 @@ class _ConversationRow extends StatelessWidget {
     Widget? seen;
     final other = c.isGroup ? null : c.otherMember(me);
     if (other != null && last != null && last.senderId == me && last.readBy(other.userId)) {
-      seen = AppAvatar(name: other.displayName, url: other.avatarUrl, size: 16);
+      seen = AppAvatar(name: other.displayName, url: other.avatarUrl, size: 16, onImageError: store.avatarFailed);
     }
 
     return ConversationTile(

@@ -13,10 +13,17 @@ web frontend: REST under `/api/v1` and native WebSocket/STOMP at `/ws`.
   socket is reconnecting.
 - Typing indicator (`/app/typing`), delivered/read receipts (`/app/receipts.mark`),
   presence (`/user/queue/presence`).
-- Settings: profile card (change display name), light / dark / system theme
-  (saved on the device), sign out with confirmation.
+- Forgot / reset password: request the email link, then paste the link (or
+  its token) and choose a new password. "Đổi mật khẩu" in Settings uses the
+  same flow with your email filled in and signs you out afterwards (the
+  backend revokes every session on a reset).
+- Edit profile: display name and avatar (take a photo, pick from the gallery,
+  or remove it). Photos go straight to R2 through a presigned URL; only the
+  object key is sent to the backend.
+- Settings: profile card, edit profile, change password, light / dark / system
+  theme (saved on the device), sign out with confirmation.
 
-Not yet: sending images/files (R2), voice calls (Agora), creating groups.
+Not yet: sending images/files in chat, voice calls (Agora), creating groups.
 Image, file and call messages from the web show as a short placeholder.
 
 ## Layout
@@ -25,10 +32,12 @@ Image, file and call messages from the web show as a short placeholder.
 lib/
   core/          config, models, REST client, STOMP realtime service
   features/
-    auth/        AuthController, login and register pages
+    auth/        AuthController, login / register, forgot / reset password
     chat/        ChatStore (shared chat state), chat page, message widgets
     home/        shell with tabs: chats, people
-    settings/    settings tab (profile card, theme, sign out)
+    file/        UploadService: POST /files then PUT to the presigned R2 URL
+    user/        edit profile page, camera / photo picker wrapper
+    settings/    settings tab (profile card, account, theme, sign out)
   shared/
     theme/       design tokens: colors (light/dark), spacing, radius, type
                  scale, Material 3 ThemeData, ThemeController (saved choice)
@@ -98,6 +107,13 @@ Plain HTTP is allowed only for `10.0.2.2`, `localhost` and `127.0.0.1`
 (`android/app/src/main/res/xml/network_security_config.xml`); any other host
 must use HTTPS.
 
+## Permissions
+
+- `INTERNET`.
+- `CAMERA`, only when taking a profile photo; asked at that moment.
+- Picking from the gallery uses the Android photo picker (Android 13+, or the
+  Google Play backport), which needs no storage permission.
+
 ## Checks
 
 ```powershell
@@ -135,6 +151,12 @@ fine on a device.
 
 ## Notes
 
+- Uploads: allowed types and the 50 MB limit mirror the backend
+  (`UploadFileRequest.ALLOWED_MIME_TYPES`, `FileService.MAX_FILE_SIZE_BYTES`)
+  and are checked before any request. Avatars are resized to 1024 px.
+- Avatar URLs are short-lived presigned URLs. They are never stored; when one
+  fails to load the app fetches the user (or the lists) again, at most once a
+  minute.
 - The backend serializes `LocalDateTime` from a UTC clock without an offset;
   `parseDate` in `lib/core/models.dart` reads those values as UTC, like the web
   client's `parseUtc`.

@@ -46,6 +46,7 @@ class MessageRow extends StatelessWidget {
     this.showTime = false,
     this.status,
     this.onTap,
+    this.onAvatarError,
   });
 
   final ChatMessage message;
@@ -58,6 +59,9 @@ class MessageRow extends StatelessWidget {
   /// "Đã gửi" / "Đã nhận" / "Đã xem" under my newest message.
   final String? status;
   final VoidCallback? onTap;
+
+  /// The sender's avatar URL expired; reload it.
+  final VoidCallback? onAvatarError;
 
   static const _avatarSize = 28.0;
 
@@ -147,7 +151,12 @@ class MessageRow extends StatelessWidget {
               SizedBox(
                 width: _avatarSize,
                 child: layout.lastInGroup
-                    ? AppAvatar(name: msg.senderDisplayName, url: senderAvatarUrl, size: _avatarSize)
+                    ? AppAvatar(
+                        name: msg.senderDisplayName,
+                        url: senderAvatarUrl,
+                        size: _avatarSize,
+                        onImageError: onAvatarError,
+                      )
                     : null,
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -235,10 +244,11 @@ class DayChip extends StatelessWidget {
 
 /// Someone's avatar and a bubble with three bouncing dots.
 class TypingBubble extends StatefulWidget {
-  const TypingBubble({super.key, required this.name, this.avatarUrl});
+  const TypingBubble({super.key, required this.name, this.avatarUrl, this.onAvatarError});
 
   final String name;
   final String? avatarUrl;
+  final VoidCallback? onAvatarError;
 
   @override
   State<TypingBubble> createState() => _TypingBubbleState();
@@ -266,7 +276,7 @@ class _TypingBubbleState extends State<TypingBubble> with SingleTickerProviderSt
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              AppAvatar(name: widget.name, url: widget.avatarUrl, size: 28),
+              AppAvatar(name: widget.name, url: widget.avatarUrl, size: 28, onImageError: widget.onAvatarError),
               const SizedBox(width: AppSpacing.sm),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 14),
