@@ -5,9 +5,11 @@ import '../../core/config.dart';
 import '../../shared/ui/ui.dart';
 import '../auth/auth_controller.dart';
 import '../auth/password_pages.dart';
+import '../notification/local_notifier.dart';
+import '../notification/notification_settings.dart';
 import '../user/edit_profile_page.dart';
 
-/// Settings tab (UI-GUIDE §4.9). Notifications arrive in P7.
+/// Settings tab (UI-GUIDE §4.9).
 class SettingsTab extends StatelessWidget {
   const SettingsTab({super.key});
 
@@ -36,6 +38,21 @@ class SettingsTab extends StatelessWidget {
     );
   }
 
+  /// Turning notifications on asks for the Android 13+ permission first.
+  Future<void> _setNotifications(BuildContext context, bool on) async {
+    final settings = context.read<NotificationSettings>();
+    if (!on) {
+      await settings.setEnabled(false);
+      return;
+    }
+    final allowed = await context.read<AppNotifier>().requestPermission();
+    if (allowed) {
+      await settings.setEnabled(true);
+    } else if (context.mounted) {
+      AppSnack.show(context, 'Hãy cho phép Messenger Mini gửi thông báo trong Cài đặt của điện thoại.');
+    }
+  }
+
   Future<void> _logout(BuildContext context) async {
     final ok = await ConfirmDialog.show(
       context,
@@ -51,6 +68,7 @@ class SettingsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final me = context.watch<AuthController>().me;
     final mode = context.watch<ThemeController>().mode;
+    final notificationsOn = context.watch<NotificationSettings>().enabled;
     if (me == null) return const SizedBox.shrink();
     final c = context.colors;
 
@@ -130,6 +148,13 @@ class SettingsTab extends StatelessWidget {
         const SectionHeader('Ứng dụng'),
         SettingsGroup(
           children: [
+            SettingsSwitchRow(
+              icon: Icons.notifications_none_rounded,
+              label: 'Thông báo',
+              subtitle: 'Tin nhắn, cuộc gọi khi chạy nền',
+              value: notificationsOn,
+              onChanged: (on) => _setNotifications(context, on),
+            ),
             SettingsRow(
               icon: Icons.palette_outlined,
               label: 'Giao diện',

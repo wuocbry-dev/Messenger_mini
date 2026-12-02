@@ -1,0 +1,13 @@
+# Copy to android/key.properties (git-ignored) and fill in. Never commit the
+# real file or the keystore.
+#
+# Create a keystore once (keep it and the passwords safe: updates to an
+# installed app must be signed with the same key):
+#   keytool -genkey -v -keystore messenger-mini-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias messenger-mini
+#
+# storeFile is relative to the android/ folder (keep the keystore there or
+# outside the repo).
+storeFile=messenger-mini-release.jks
+storePassword=change-me
+keyAlias=messenger-mini
+keyPassword=change-me

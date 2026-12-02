@@ -198,6 +198,12 @@ void main() {
     await pumpFrames(tester);
   });
 
+  shot('33_settings_notifications_off', (tester, config) async {
+    final app = await pumpScreen(tester, const HomePage(initialTab: 3), config: config);
+    await app.notifications.setEnabled(false);
+    await pumpFrames(tester);
+  });
+
   shot('34_edit_profile', (tester, config) async {
     await pumpScreen(tester, EditProfilePage(picker: _FakePicker()), config: config, withStore: false);
   });

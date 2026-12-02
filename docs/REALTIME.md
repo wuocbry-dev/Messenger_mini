@@ -183,3 +183,13 @@ Receipts are persisted to `message_receipts` and realtime-propagated to the conv
 ## Call entries on the messages queue
 
 `/user/queue/messages` also delivers `type: "CALL"` messages when a call finishes. Their `call` field describes the call; see `VOICE_CALL.md`, "Call history in the chat".
+
+## Android client
+
+The Flutter app in `mobile/` uses the same contract as the web client: native WebSocket STOMP at `/ws` (no SockJS), `Authorization: Bearer <access token>` in the CONNECT headers, the same `/app/...` sends and `/user/queue/...` subscriptions. It never adds destinations of its own.
+
+- **Connecting.** `RealtimeService` reconnects by itself (3 s after a drop) and refreshes the access token before every CONNECT, so a long-lived socket never presents an expired JWT. While the socket is down, text messages fall back to `POST /api/v1/conversations/{id}/messages`.
+- **Catching up.** Every successful (re)connect reloads the conversation list and asks `GET /api/v1/calls/active`, the same as the web client.
+- **Background and foreground.** Android may drop the socket while the app is in the background without telling the client right away. When the app returns to the foreground it refreshes the token if needed, reconnects at once if the socket is down (instead of waiting for the retry timer), then reloads the conversation list and `GET /calls/active`. If the socket is still up, only the reloads run.
+- **Local notifications.** While the process is alive but the app is in the background, a message from someone else (`/user/queue/messages`) shows a notification titled with the conversation name and the same preview as the chat list; tapping it opens that chat. A call ringing for the user shows a high-priority notification with "Nghe" (answer) and "Từ chối" (decline). Notifications can be switched off in Settings and need the Android 13+ notification permission.
+- **Known limit.** There is no push server (FCM is not part of the approved stack), so nothing arrives once Android has stopped the app process. Messages and calls missed then are picked up by the catch-up above on the next start.

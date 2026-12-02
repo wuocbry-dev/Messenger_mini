@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand primary (UI-GUIDE token primary, light): launcher icon,
+         splash screen and notification accent. -->
+    <color name="brand_primary">#5B5BD6</color>
+    <color name="ic_launcher_background">#5B5BD6</color>
+</resources>

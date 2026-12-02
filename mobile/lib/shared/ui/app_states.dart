@@ -73,10 +73,55 @@ class AppLogo extends StatelessWidget {
             colors: [c.primary, c.accent],
           ),
         ),
-        child: Icon(Icons.forum_rounded, size: size * 0.5, color: c.onPrimary),
+        // Same chat bubble as the launcher icon and the splash screen.
+        child: CustomPaint(painter: ChatBubbleMarkPainter(color: c.onPrimary, fraction: 0.52)),
       ),
     );
   }
+}
+
+/// The app's mark: a chat bubble with three dots, drawn from the same path
+/// as `res/drawable/ic_stat_notify.xml` (24-unit canvas), centered and
+/// [fraction] of the box wide.
+class ChatBubbleMarkPainter extends CustomPainter {
+  const ChatBubbleMarkPainter({required this.color, this.fraction = 0.5});
+
+  final Color color;
+  final double fraction;
+
+  static Path bubble() {
+    final p = Path()
+      ..fillType = PathFillType.evenOdd
+      ..moveTo(7, 4)
+      ..lineTo(17, 4)
+      ..arcToPoint(const Offset(21, 8), radius: const Radius.circular(4))
+      ..lineTo(21, 13)
+      ..arcToPoint(const Offset(17, 17), radius: const Radius.circular(4))
+      ..lineTo(10.5, 17)
+      ..lineTo(6.4, 20.2)
+      ..cubicTo(5.8, 20.7, 5, 20.3, 5.1, 19.6)
+      ..lineTo(5.5, 16.8)
+      ..arcToPoint(const Offset(3, 13), radius: const Radius.circular(4))
+      ..lineTo(3, 8)
+      ..arcToPoint(const Offset(7, 4), radius: const Radius.circular(4))
+      ..close();
+    for (final x in const [8.0, 12.0, 16.0]) {
+      p.addOval(Rect.fromCircle(center: Offset(x, 10.5), radius: 1.25));
+    }
+    return p;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.shortestSide * fraction / 24;
+    canvas
+      ..translate(size.width / 2 - 12 * k, size.height / 2 - 12.25 * k)
+      ..scale(k)
+      ..drawPath(bubble(), Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(ChatBubbleMarkPainter old) => old.color != color || old.fraction != fraction;
 }
 
 /// Centered icon, title, short text and an optional action.

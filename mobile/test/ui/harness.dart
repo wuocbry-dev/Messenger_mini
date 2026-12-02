@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:messenger_mini/core/api_client.dart';
+import 'package:messenger_mini/core/app_lifecycle.dart';
 import 'package:messenger_mini/core/models.dart';
 import 'package:messenger_mini/core/realtime.dart';
 import 'package:messenger_mini/features/auth/auth_controller.dart';
@@ -20,13 +21,17 @@ import 'package:messenger_mini/features/call/call_screens.dart';
 import 'package:messenger_mini/features/chat/chat_store.dart';
 import 'package:messenger_mini/features/file/media_repository.dart';
 import 'package:messenger_mini/features/file/upload_service.dart';
+import 'package:messenger_mini/features/notification/local_notifier.dart';
+import 'package:messenger_mini/features/notification/notification_settings.dart';
 import 'package:messenger_mini/shared/theme/theme.dart';
 
 import 'call_fakes.dart';
 import 'fake_backend.dart';
+import 'notification_fakes.dart';
 
 export 'call_fakes.dart';
 export 'fake_backend.dart';
+export 'notification_fakes.dart';
 
 /// One screen size / theme / text size combination (UI-GUIDE §7).
 class ScreenConfig {
@@ -105,6 +110,10 @@ class TestApp {
   final ringer = FakeRinger();
   final permissions = FakeCallPermissions();
   late final CallController calls;
+
+  final lifecycle = AppLifecycle();
+  late final NotificationSettings notifications;
+  late final FakeNotifier notifier;
 }
 
 /// Pumps [screen] inside the app's theme and providers at [config]'s size,
@@ -125,6 +134,8 @@ Future<TestApp> pumpScreen(
   bool connected = true,
   bool settle = true,
   AppUser? me,
+  bool notificationsAsked = true,
+  bool notificationPermission = true,
 }) async {
   FlutterSecureStorage.setMockInitialValues({});
   SharedPreferences.setMockInitialValues({});
@@ -141,6 +152,9 @@ Future<TestApp> pumpScreen(
   final app = TestApp._(fake, api, realtime, auth, theme)
     ..media = TestMediaRepository(api, client: fake.client, directory: () async => Directory.systemTemp);
   app.media.opener = app.opener;
+  app
+    ..notifications = NotificationSettings(asked: notificationsAsked)
+    ..notifier = FakeNotifier(permission: notificationPermission);
   app.calls = CallController(api: CallApi(api), realtime: realtime, media: app.callMedia, ringer: app.ringer);
   addTearDown(app.calls.detach);
   if (authStatus == AuthStatus.signedIn) app.calls.attach((me ?? fakeMe).id);
@@ -166,6 +180,9 @@ Future<TestApp> pumpScreen(
         ChangeNotifierProvider<CallController>.value(value: app.calls),
         ChangeNotifierProvider.value(value: auth),
         ChangeNotifierProvider.value(value: theme),
+        ChangeNotifierProvider.value(value: app.lifecycle),
+        ChangeNotifierProvider.value(value: app.notifications),
+        Provider<AppNotifier>.value(value: app.notifier),
       ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,

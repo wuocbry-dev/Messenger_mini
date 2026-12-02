@@ -15,7 +15,7 @@ Trạng thái hợp lệ: `Chưa làm` · `Đang làm` · `Xong`
 | P4 | [P4-anh-va-file.md](P4-anh-va-file.md) | Xong | 2026-12-01 | Thêm gửi và xem ảnh, file cho app mobile |
 | P5 | [P5-goi-1-1.md](P5-goi-1-1.md) | Xong | 2026-12-02 | Thêm gọi thoại và video 1-1 qua Agora cho app mobile |
 | P6 | [P6-goi-nhom.md](P6-goi-nhom.md) | Xong | 2026-12-02 | Thêm gọi nhóm, mời thêm người và tham gia giữa chừng cho app mobile |
-| P7 | [P7-hoan-thien-android.md](P7-hoan-thien-android.md) | Chưa làm | | |
+| P7 | [P7-hoan-thien-android.md](P7-hoan-thien-android.md) | Đang làm | | |
 
 Cột "Commit" ghi dòng tiêu đề commit của bước đó (hash tra bằng `git log --grep`).
 
@@ -283,4 +283,48 @@ Mỗi bước có một mục bên dưới. Agent ghi lại:
   - Không có thông báo hệ thống khi app ở nền (cần FCM, chưa được duyệt) — để P7 cân nhắc/hỏi người dùng.
 
 ### P7
-_Chưa bắt đầu._
+- **Bắt đầu:** 2026-12-02
+- **Đã xong:** 1, 2, 3, 4, 5, 6 (cấu hình), 7
+- **Đang dở:** Chỉ còn build release: Smart App Control của Windows chặn `gen_snapshot.exe` / `font-subset.exe`
+  ("An Application Control policy has blocked this file") — không phải lỗi code, cần người dùng cho phép.
+- **Kết quả kiểm tra:** `flutter analyze`: No issues found. `flutter test`: 404 passed (thêm `test/app_lifecycle_test.dart`,
+  `test/ui/notifications_test.dart` 16 test, `test/ui/call_keep_alive_test.dart`). `flutter test screenshot_test
+  --update-goldens`: 120 ảnh. `flutter build apk --debug`: thành công. `flutter build apk --release
+  --dart-define=API_URL=https://chat.example.com`: **bị chặn** ở bước AOT (Smart App Control), Gradle/Kotlin không lỗi.
+- **Soát giao diện:** Chạy lại toàn bộ 120 ảnh, ghép thành 15 tấm (sáng/tối cạnh nhau) và xem hết; phóng to ảnh nào nghi lệch.
+  Đã sửa:
+  - Công tắc "Thông báo" khi tắt gần như vô hình trên thẻ trắng → `switchTheme` theo token (núm textMuted, viền textMuted,
+    nền surfaceAlt; bật: nền primary, núm onPrimary).
+  - Dòng phụ của công tắc xuống 2 dòng, hàng chật → "Tin nhắn, cuộc gọi khi chạy nền", padding dọc 8.
+  - Logo trong app (đăng nhập, màn chờ) dùng icon `forum` khác icon launcher → vẽ chung hình bong bóng
+    (`ChatBubbleMarkPainter`) với launcher, splash và icon thông báo.
+  - Thanh trạng thái/điều hướng: nền trong suốt, icon theo sáng/tối (`AppTheme.systemBars`); icon sáng cố định trên màn
+    gọi và màn xem ảnh (trước đây icon tối trên nền đen ở chế độ sáng).
+  Các màn còn lại (chat, nhóm, đính kèm, gọi 1-1/nhóm, tab Cuộc gọi) không lệch so với lần soát P6.
+  Test cũ "Cài đặt xác nhận đăng xuất / chọn giao diện" sửa để cuộn nút ra khỏi vùng thanh tab (danh sách dài hơn).
+- **Cần thử tay:** (APK release trên máy thật, backend HTTPS trên VPS)
+  - Build release sau khi cho phép Flutter SDK trong Smart App Control; cài APK, đăng nhập, chat, gửi ảnh, gọi.
+  - Icon launcher (tròn/vuông theo launcher, icon theo chủ đề Android 13), splash Android 12+ nền tím có bong bóng.
+  - Android 13+: hỏi quyền thông báo một lần sau đăng nhập; tắt/bật ở Cài đặt.
+  - Để app ở nền (bấm Home): nhận tin → thông báo đúng tên hội thoại + preview, bấm mở đúng chat; mở app thì thông báo tin tự xóa.
+  - Có người gọi khi app ở nền: chuông + thông báo có Nghe / Từ chối; Nghe → vào cuộc gọi, Từ chối → từ chối.
+  - Đang gọi rồi bấm Home: thông báo "Đang trong cuộc gọi", bên kia vẫn nghe được tiếng (Android 14: không bị cắt mic);
+    bật camera khi đang ở nền thì quay lại app vẫn gọi tiếp; gọi video thì màn hình không tắt.
+  - Tắt mạng / để máy ngủ vài phút rồi mở lại app: kết nối lại ngay, danh sách cập nhật, cuộc gọi đang đổ chuông hiện ra.
+  - Thanh trạng thái/điều hướng ở chế độ sáng và tối, trên màn gọi và màn xem ảnh.
+  - Vuốt tắt app: không còn thông báo/đổ chuông (giới hạn đã biết, không có FCM).
+- **Ghi chú cho bước sau:**
+  - `AppLifecycle` (`lib/core/app_lifecycle.dart`): `foreground`, `resumed`; bỏ qua `inactive`. `RealtimeService.resume()`
+    kết nối lại ngay nếu đang rớt (trả true thì `onConnected` sẽ tự tải lại).
+  - `SessionScope` (bọc `HomePage` trong `AuthGate`) tạo `ForegroundSync` + `NotificationCenter`, xử lý bấm thông báo,
+    hỏi quyền một lần. `CallController.requestAnswer/takeAnswerRequest/declineFromNotification`; `CallOverlay` trả lời
+    bằng `answerIncomingCall(context)` từ Navigator riêng.
+  - `AppNotifier` / `DeviceNotifier` (plugin `flutter_local_notifications` 23): kênh `messages`, `calls` (im lặng — chuông
+    do ringer), id cuộc gọi = `1<<30 + callId`. Hai nút đều `showsUserInterface` (không dùng isolate nền).
+  - `CallKeepAlive` / `CallKeepAliveSync` (main.dart) ↔ kênh `messenger_mini/call` ↔ `CallService.kt` (bắt lỗi khi Android
+    từ chối khởi động, không crash).
+  - Ký release: `android/key.properties` (mẫu `key.properties.example`), thiếu thì ký debug + cảnh báo. R8: `proguard-rules.pro`.
+  - Test: `FakeNotifier`, `FakeCallKeepAlive` (`test/ui/notification_fakes.dart`); `pumpScreen(notificationsAsked:,
+    notificationPermission:)`; `app.lifecycle.didChangeAppLifecycleState(...)` để giả lập vào nền.
+  - Ảnh README: `mobile/docs/screenshots.png` (ghép từ golden).
+  - `plan/P0-nen-tang.md` có thay đổi chưa commit (thêm ý `tool/run-devices.ps1`) không thuộc bước này — để nguyên.

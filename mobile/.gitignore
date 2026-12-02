@@ -49,3 +49,8 @@ app.*.map.json
 
 # Self-review screenshots (flutter test screenshot_test --update-goldens)
 /screenshot_test/goldens/
+
+# Release signing: never commit keys (see android/key.properties.example)
+key.properties
+*.jks
+*.keystore

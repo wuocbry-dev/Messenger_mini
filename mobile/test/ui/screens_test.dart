@@ -167,6 +167,8 @@ void main() {
 
     screenTest('chọn giao diện', (tester, config) async {
       final app = await pumpScreen(tester, const HomePage(initialTab: 3), config: config);
+      await tester.ensureVisible(find.text('Giao diện'));
+      await pumpFrames(tester);
       await tester.tap(find.text('Giao diện'));
       await pumpFrames(tester);
       expect(find.text('Theo hệ thống'), findsWidgets);
@@ -178,6 +180,9 @@ void main() {
     screenTest('xác nhận đăng xuất', (tester, config) async {
       final app = await pumpScreen(tester, const HomePage(initialTab: 3), config: config);
       await tester.scrollUntilVisible(find.text('Đăng xuất'), 100, scrollable: find.byType(Scrollable).last);
+      // Built is not enough: bring it out from under the tab bar.
+      await tester.ensureVisible(find.text('Đăng xuất'));
+      await pumpFrames(tester);
       await tester.tap(find.text('Đăng xuất'));
       await pumpFrames(tester);
       expect(find.text('Đăng xuất?'), findsOneWidget);

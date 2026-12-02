@@ -374,6 +374,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
       appBar: AppBar(
         backgroundColor: Colors.black54,
         foregroundColor: Colors.white,
+        systemOverlayStyle: AppTheme.barsOnDark,
         shape: const Border(),
         leading: IconButton(
           tooltip: 'Đóng',

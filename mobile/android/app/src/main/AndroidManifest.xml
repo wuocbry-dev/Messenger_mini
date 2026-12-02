@@ -11,8 +11,15 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- Agora asks for this only to notice phone calls; the app does not need it. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove"/>
+    <!-- In-call foreground service (CallService): keeps the microphone, and the
+         camera while it is on, when the app goes to the background (Android 14
+         needs the typed permissions). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
+    <!-- Local notifications (messages, incoming calls) while the app runs in the background. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Agora's screen-sharing service; the app does not share the screen. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <!-- open_filex declares media/storage reads; the app only opens files it saved
@@ -48,6 +55,10 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <service
+            android:name=".CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

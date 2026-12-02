@@ -1,19 +1,25 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'core/api_client.dart';
+import 'core/app_lifecycle.dart';
 import 'core/realtime.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/auth_pages.dart';
 import 'features/call/call_api.dart';
 import 'features/call/call_controller.dart';
 import 'features/call/call_device.dart';
+import 'features/call/call_keep_alive.dart';
 import 'features/call/call_media.dart';
 import 'features/call/call_screens.dart';
 import 'features/chat/chat_store.dart';
 import 'features/file/media_repository.dart';
 import 'features/file/upload_service.dart';
 import 'features/home/home_page.dart';
+import 'features/home/session_scope.dart';
+import 'features/notification/local_notifier.dart';
+import 'features/notification/notification_settings.dart';
 import 'features/user/image_source_picker.dart';
 import 'shared/ui/ui.dart';
 
@@ -21,6 +27,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   DeviceImagePicker.useSystemPhotoPicker();
   final theme = await ThemeController.load();
+  final notificationSettings = await NotificationSettings.load();
+  final notifier = DeviceNotifier();
+  await notifier.init();
+  final lifecycle = AppLifecycle()..observe();
   final api = ApiClient();
   final realtime = RealtimeService(api);
   final auth = AuthController(api, realtime);
@@ -36,6 +46,8 @@ Future<void> main() async {
   }
 
   auth.addListener(syncCalls);
+  // Foreground service + screen kept on while a call is in progress.
+  CallKeepAliveSync(calls, NativeCallKeepAlive());
   runApp(
     MultiProvider(
       providers: [
@@ -44,6 +56,9 @@ Future<void> main() async {
         Provider.value(value: UploadService(api)),
         ChangeNotifierProvider(create: (_) => MediaRepository(api)),
         ChangeNotifierProvider.value(value: theme),
+        ChangeNotifierProvider.value(value: lifecycle),
+        ChangeNotifierProvider.value(value: notificationSettings),
+        Provider<AppNotifier>.value(value: notifier),
         ChangeNotifierProvider.value(value: auth..init()),
         Provider<CallApi>.value(value: calls.api),
         Provider<CallMedia>.value(value: calls.media),
@@ -75,7 +90,10 @@ class _MessengerMiniAppState extends State<MessengerMiniApp> {
       themeMode: context.watch<ThemeController>().mode,
       scaffoldMessengerKey: _messenger,
       // Calls sit above the Navigator so they survive moving between screens.
-      builder: (context, child) => CallOverlay(messengerKey: _messenger, child: child!),
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.systemBars(Theme.of(context).brightness),
+        child: CallOverlay(messengerKey: _messenger, child: child!),
+      ),
       home: const AuthGate(),
     );
   }
@@ -114,7 +132,7 @@ class AuthGate extends StatelessWidget {
             meId: me.id,
           ),
           // Lets the call screens (above the Navigator) open the people picker.
-          child: const CallChatLink(child: HomePage()),
+          child: const CallChatLink(child: SessionScope(child: HomePage())),
         );
     }
   }

@@ -52,6 +52,20 @@ class RealtimeService {
     connected.value = false;
   }
 
+  /// Back from the background: Android may have dropped the socket without
+  /// telling us yet, so when not connected, retry now instead of waiting for
+  /// the retry timer. Returns true when a new connection was started (its
+  /// [onConnected] will then fire); false when already connected or not wanted.
+  bool resume() {
+    if (!_wanted || connected.value) return false;
+    _retryTimer?.cancel();
+    final stale = _client;
+    _client = null;
+    stale?.deactivate();
+    _open();
+    return true;
+  }
+
   bool _opening = false;
 
   Future<void> _open() async {

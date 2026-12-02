@@ -299,3 +299,57 @@ class SettingsRow extends StatelessWidget {
     );
   }
 }
+
+/// A settings line with an on/off switch; tapping anywhere on it toggles.
+class SettingsSwitchRow extends StatelessWidget {
+  const SettingsSwitchRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.subtitle,
+  });
+
+  final IconData icon;
+  final String label;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final change = onChanged;
+    return MergeSemantics(
+      child: InkWell(
+        onTap: change == null ? null : () => change(!value),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.sm, AppSpacing.sm),
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: c.textSecondary),
+                const SizedBox(width: AppSpacing.lg),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(label, style: AppText.body.copyWith(color: c.textPrimary)),
+                      if (subtitle != null)
+                        Text(subtitle!, style: AppText.bodySmall.copyWith(color: c.textSecondary)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Switch(value: value, onChanged: change),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

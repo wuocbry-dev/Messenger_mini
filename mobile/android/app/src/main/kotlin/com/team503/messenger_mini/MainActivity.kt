@@ -8,13 +8,17 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Hosts the Flutter UI and a tiny "ringer" channel: the phone's default
- * ringtone plus vibration while a call is ringing (no extra plugin needed).
+ * Hosts the Flutter UI and two small channels (no extra plugin needed):
+ * - `messenger_mini/ringer`: the phone's default ringtone plus vibration
+ *   while a call is ringing;
+ * - `messenger_mini/call`: the in-call foreground service ([CallService])
+ *   and keeping the screen on during video.
  */
 class MainActivity : FlutterActivity() {
     private var ringtone: Ringtone? = null
@@ -26,6 +30,26 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "start" -> { startRinging(); result.success(null) }
                     "stop" -> { stopRinging(); result.success(null) }
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "messenger_mini/call")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startService" -> {
+                        val title = call.argument<String>("title") ?: "Cuộc gọi"
+                        val camera = call.argument<Boolean>("camera") ?: false
+                        result.success(CallService.start(this, title, camera))
+                    }
+                    "stopService" -> { CallService.stop(this); result.success(null) }
+                    "keepScreenOn" -> {
+                        if (call.argument<Boolean>("on") == true) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -63,6 +87,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         stopRinging()
+        // Leaving the app ends the Flutter side and the call with it.
+        if (isFinishing) CallService.stop(this)
         super.onDestroy()
     }
 }

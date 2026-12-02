@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -256,6 +257,10 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final calls = context.read<CallController>();
+    if (_calls != calls) {
+      _calls?.removeListener(_answerIfAsked);
+      _calls = calls..addListener(_answerIfAsked);
+    }
     _notices ??= calls.notices.listen((text) {
       if (!mounted) return;
       // Over the call screen while it shows; on the app once the call closed.
@@ -269,9 +274,29 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
     });
   }
 
+  CallController? _calls;
+  bool _answering = false;
+
+  /// "Nghe" on the call notification: answer once the incoming screen is up,
+  /// from its own Navigator so permission dialogs show above it.
+  void _answerIfAsked() {
+    final calls = _calls;
+    if (calls == null || _answering || !calls.takeAnswerRequest()) return;
+    _answering = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final ctx = _navKey.currentContext;
+      try {
+        if (ctx != null && ctx.mounted) await answerIncomingCall(ctx);
+      } finally {
+        _answering = false;
+      }
+    });
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _calls?.removeListener(_answerIfAsked);
     _notices?.cancel();
     super.dispose();
   }
@@ -315,14 +340,18 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
           Positioned.fill(
             // Its own Navigator gives the call screens an Overlay (tooltips,
             // dialogs) even though they sit above the app's Navigator.
-            child: ScaffoldMessenger(
-              key: _callMessenger,
-              child: HeroControllerScope.none(
-                child: Navigator(
-                  key: _navKey,
-                  onGenerateRoute: (_) => PageRouteBuilder<void>(
-                    pageBuilder: (_, _, _) => const _CallScreens(),
-                    transitionDuration: Duration.zero,
+            // Light status / navigation icons over the dark call backgrounds.
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: AppTheme.barsOnDark,
+              child: ScaffoldMessenger(
+                key: _callMessenger,
+                child: HeroControllerScope.none(
+                  child: Navigator(
+                    key: _navKey,
+                    onGenerateRoute: (_) => PageRouteBuilder<void>(
+                      pageBuilder: (_, _, _) => const _CallScreens(),
+                      transitionDuration: Duration.zero,
+                    ),
                   ),
                 ),
               ),
@@ -353,6 +382,16 @@ class _CallScreens extends StatelessWidget {
 CallParticipant? _peer(CallInfo info, int? meId) =>
     meId == null ? null : (info.other(meId) ?? info.participant(info.callerId));
 
+/// Answers the ringing call after asking for the microphone (and camera).
+Future<void> answerIncomingCall(BuildContext context) async {
+  final calls = context.read<CallController>();
+  final call = calls.incoming;
+  if (call == null) return;
+  final perms = await ensureCallPermissions(context, video: call.video);
+  if (perms == null || calls.incoming?.callId != call.callId) return;
+  await calls.accept(cameraAllowed: perms.canUseCamera);
+}
+
 BoxDecoration callBackground() => const BoxDecoration(
       gradient: LinearGradient(
         begin: Alignment.topCenter,
@@ -366,13 +405,6 @@ class IncomingCallScreen extends StatelessWidget {
   const IncomingCallScreen({super.key, required this.call});
 
   final CallInfo call;
-
-  Future<void> _accept(BuildContext context) async {
-    final calls = context.read<CallController>();
-    final perms = await ensureCallPermissions(context, video: call.video);
-    if (perms == null) return;
-    await calls.accept(cameraAllowed: perms.canUseCamera);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -433,7 +465,7 @@ class IncomingCallScreen extends StatelessWidget {
                       icon: call.video ? Icons.videocam_rounded : Icons.call_rounded,
                       label: 'Nghe',
                       color: c.success,
-                      onTap: () => _accept(context),
+                      onTap: () => answerIncomingCall(context),
                     ),
                   ],
                 ),

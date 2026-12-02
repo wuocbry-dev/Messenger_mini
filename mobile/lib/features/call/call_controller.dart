@@ -178,6 +178,7 @@ class CallController extends ChangeNotifier implements CallMediaListener {
     incoming = null;
     joinable = const [];
     _finished.clear();
+    _answerRequested = null;
     _ended.clear();
     _notify();
   }
@@ -219,6 +220,30 @@ class CallController extends ChangeNotifier implements CallMediaListener {
       final call = active;
       if (call != null) await _finish(call.callId, endOnServer: true);
     }
+  }
+
+  int? _answerRequested;
+
+  /// "Nghe" on the call notification: the call screen answers [callId] as
+  /// soon as it rings here (it may only come back after the reconnect that
+  /// follows resuming the app). Permissions are asked by the call screen.
+  void requestAnswer(int callId) {
+    _answerRequested = callId;
+    _notify();
+  }
+
+  /// True once, when the ringing call is the one asked to be answered.
+  bool takeAnswerRequest() {
+    final call = incoming;
+    if (call == null || call.callId != _answerRequested) return false;
+    _answerRequested = null;
+    return true;
+  }
+
+  /// "Từ chối" on the call notification.
+  Future<void> declineFromNotification(int callId) async {
+    if (_answerRequested == callId) _answerRequested = null;
+    if (incoming?.callId == callId) await reject();
   }
 
   /// Answers the ringing call.

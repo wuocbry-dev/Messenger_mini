@@ -3,6 +3,11 @@
 Mobile client for Messenger Mini. It uses the same Spring Boot backend as the
 web frontend: REST under `/api/v1` and native WebSocket/STOMP at `/ws`.
 
+![Chats, a chat, a group call and Settings](docs/screenshots.png)
+
+<sub>Rendered by the screenshot tests with fake data (`flutter test screenshot_test --update-goldens`); emoji show as
+boxes there because the test renderer has no emoji font.</sub>
+
 ## Features
 
 - Register, login, logout; JWT access + refresh tokens kept in secure storage,
@@ -52,18 +57,40 @@ web frontend: REST under `/api/v1` and native WebSocket/STOMP at `/ws`.
   new group chat). Running calls I can join show "● Đang gọi" in the chat list
   and a "Đang có cuộc gọi · Tham gia" strip in the chat.
 
+- Background and foreground: coming back to the app refreshes the token if
+  needed, reconnects the WebSocket at once, reloads the chat list and asks
+  for calls still ringing or running (`GET /calls/active`).
+- Local notifications while the app is in the background (process still
+  alive): new messages (title = conversation, text = preview; tap opens the
+  chat) and incoming calls (high priority, "Nghe" / "Từ chối"). Switch them
+  off in Settings → Thông báo. Android 13+ asks for the permission once
+  after sign-in.
+- During a call a foreground service keeps the microphone (and camera) on in
+  the background, with an "Đang trong cuộc gọi" notification; the screen
+  stays on while video is shown.
+- App identity: adaptive launcher icon (white chat bubble on `#5B5BD6`,
+  themed icon on Android 13+), the same bubble on the Android 12+ splash
+  screen and the in-app logo; status and navigation bars follow the light /
+  dark theme.
+
 ## Layout
 
 ```text
 lib/
-  core/          config, models, REST client, STOMP realtime service
+  core/          config, models, REST client, STOMP realtime service,
+                 AppLifecycle (foreground / background)
   features/
     auth/        AuthController, login / register, forgot / reset password
     chat/        ChatStore (shared chat state), chat page, message widgets and
                  cards (call / file / image), conversation info, people picker
                  (new group, add members), chat_text.dart (call wording,
                  typing label, previews, page merge)
-    home/        shell with tabs: chats, people
+    home/        shell with tabs: chats, people; SessionScope (what follows
+                 the app in and out of the background, notification taps),
+                 ForegroundSync (catch-up on resume)
+    notification/ NotificationSettings (the switch), AppNotifier /
+                 DeviceNotifier (flutter_local_notifications), NotificationCenter
+                 (when to show what)
     file/        UploadService: POST /files then PUT to the presigned R2 URL;
                  MediaRepository: download URLs (memory cache until expiry),
                  downloads into the app folder, open in another app
@@ -71,7 +98,8 @@ lib/
     call/        CallController (state machine, above the Navigator), CallApi,
                  CallMedia (AgoraCallMedia), ringer + permissions, call
                  screens / overlay / minimized bar, group grid and
-                 participants sheet (group_call.dart), Calls tab
+                 participants sheet (group_call.dart), Calls tab,
+                 CallKeepAlive (in-call foreground service, screen on)
     settings/    settings tab (profile card, account, theme, sign out)
   shared/
     theme/       design tokens: colors (light/dark), spacing, radius, type
@@ -148,8 +176,15 @@ must use HTTPS.
 - `CAMERA`, when taking a photo or starting / answering a video call.
 - `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT` for calls, asked
   right before a call; refusing the microphone shows a dialog with a button to
-  the system settings. `VIBRATE` for ringing. Agora's `READ_PHONE_STATE` is
-  removed in the manifest.
+  the system settings. `VIBRATE` for ringing. Agora's `READ_PHONE_STATE` and
+  `FOREGROUND_SERVICE_MEDIA_PROJECTION` (screen sharing) are removed in the
+  manifest.
+- `POST_NOTIFICATIONS` (Android 13+), asked once after sign-in and again when
+  turning on Settings → Thông báo.
+- `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`,
+  `FOREGROUND_SERVICE_CAMERA` for the in-call service (`CallService`, type
+  `microphone|camera`; each start only claims the types whose permission is
+  granted).
 - No storage permission: files are picked with the system picker and saved in
   the app's own folder (`open_filex`'s media permissions are removed in the
   manifest).
@@ -181,6 +216,36 @@ PNGs and check margins, spacing, clipped text and colors. Emoji show as
 "NO GLYPH" boxes there because the test renderer has no emoji font; they are
 fine on a device.
 
+## Release build
+
+1. Create a keystore once and keep it (and its passwords) safe; every update
+   of an installed app must be signed with the same key:
+
+   ```powershell
+   keytool -genkey -v -keystore android/messenger-mini-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias messenger-mini
+   ```
+
+2. Copy `android/key.properties.example` to `android/key.properties` and fill
+   in the passwords. Both `key.properties` and `*.jks` are git-ignored; never
+   commit them. Without `key.properties` the release build is signed with the
+   debug key (Gradle prints a warning): fine for trying it, not for sharing.
+3. Build against the HTTPS backend (see `docs/DEPLOY_VPS.md`):
+
+   ```powershell
+   flutter build apk --release --dart-define=API_URL=https://chat.tendomain.com
+   # smaller files, one per CPU type (the Agora SDK is large):
+   flutter build apk --release --split-per-abi --dart-define=API_URL=https://chat.tendomain.com
+   ```
+
+   The APKs land in `build/app/outputs/flutter-apk/`. R8 shrinks the release
+   build; `android/app/proguard-rules.pro` keeps Agora's and the notification
+   plugin's classes.
+
+If Windows refuses to run `gen_snapshot.exe` or `font-subset.exe` ("An
+Application Control policy has blocked this file"), Smart App Control or a
+WDAC policy is blocking the Flutter SDK's release tools; allow the Flutter
+SDK folder (or build on another machine). Debug builds do not use them.
+
 ## Build notes
 
 - `android/app/build.gradle.kts` compiles against SDK 37 (`permission_handler`
@@ -188,6 +253,15 @@ fine on a device.
   on the root project for older plugins such as `agora_rtc_engine`.
 - The Agora SDK makes the debug APK large (all CPU types). For a release, build
   per ABI: `flutter build apk --release --split-per-abi`.
+- `flutter_local_notifications` needs core library desugaring
+  (`isCoreLibraryDesugaringEnabled` + `desugar_jdk_libs` in
+  `android/app/build.gradle.kts`).
+- Launcher icon: `mipmap-anydpi-v26/ic_launcher.xml` (adaptive, background
+  `@color/ic_launcher_background`, foreground and monochrome
+  `@drawable/ic_launcher_foreground`); the `mipmap-*/ic_launcher.png` files are
+  the round fallback for Android 7. Splash: `values-v31/styles.xml` (Android
+  12+) and `drawable/launch_background.xml` (older). The bubble path is the
+  same in `drawable/ic_stat_notify.xml` and `ChatBubbleMarkPainter`.
 
 ## Troubleshooting
 
@@ -198,6 +272,19 @@ fine on a device.
   boot the emulator.
 - Login says it cannot reach the server: check the backend is up, and on a
   phone that `adb reverse tcp:8080 tcp:8080` was run after plugging in.
+
+## Known limits
+
+- No push server (FCM is not part of the approved stack): notifications only
+  come while the app process is alive. Once Android has stopped the app, or it
+  was swiped away, messages do not notify and calls do not ring. Opening the
+  app catches up (chat list, and a call still ringing shows the incoming-call
+  screen).
+- "Từ chối" on the call notification opens the app before declining (the
+  notification plugin would otherwise run the action in a separate isolate).
+- The incoming-call notification is a heads-up notification, not a
+  full-screen intent, so it does not wake a locked screen by itself; the
+  ringtone still plays.
 
 ## Notes
 

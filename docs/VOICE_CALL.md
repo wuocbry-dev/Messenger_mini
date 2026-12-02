@@ -263,3 +263,12 @@ Realtime call events reach only connected clients, so the client also asks the s
 - `POST /api/v1/calls/{id}/join` puts a conversation member into a running call. They may have missed it, declined it, left it, or not been rung (for example, busy at the time). Someone still being rung simply accepts. It needs an ACCEPTED call, an active membership, not being busy, and room under the participant limit. Everyone in the call gets `PARTICIPANT_JOINED`.
 - `CallProvider` lives in `AppLayout`, above the routes. An incoming call rings on every page, and a call in progress survives moving between Chat, Users, Calls and Settings. The call panel is portalled into the main pane.
 - While the app is in the background, an incoming call also shows a system notification, if the user turned on call alerts in Settings. This needs the page to be open (a background tab or app). Alerting a user who has closed the app would need Web Push (service worker, VAPID keys and a server push library), which is not part of the approved stack.
+
+## Android client
+
+The Flutter app in `mobile/` follows the same rules as the web client (token only after `POST /calls` for the caller or after accept/join for the callee, tokens kept in memory only, `GET /calls/active` to catch up). Android-specific behaviour:
+
+- **Incoming calls.** In the foreground, a full-screen incoming-call page with the phone's ringtone and vibration. In the background (process still alive), also a high-priority notification with "Nghe" / "Từ chối"; both open the app, and "Nghe" answers once the call shows on screen (after the microphone permission). The notification is removed as soon as the call stops ringing.
+- **During a call.** A foreground service (`CallService`) keeps the microphone, and the camera while it is on, working when the app goes to the background, with an ongoing "Đang trong cuộc gọi" notification. It declares `foregroundServiceType="microphone|camera"` and passes only the types whose permission is granted, as Android 14 requires; it is restarted when the camera is turned on or off and stopped when the call ends. The screen is kept on while video is shown on either side.
+- **Permissions.** Microphone (and camera for video) are asked right before a call; a refused camera turns the call into audio-only on that side.
+- **Known limit.** Without a push server (FCM is not approved), a phone whose app process was stopped by Android does not ring. If the app is opened while a call is still ringing (within the ring timeout), `GET /calls/active` brings up the incoming-call screen.

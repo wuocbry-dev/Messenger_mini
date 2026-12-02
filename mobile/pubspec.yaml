@@ -49,6 +49,7 @@ dependencies:
   open_filex: ^5.0.0
   agora_rtc_engine: ^6.6.4
   permission_handler: ^13.0.2
+  flutter_local_notifications: ^23.0.4
 
 dev_dependencies:
   flutter_test:

@@ -9,6 +9,24 @@ import 'app_text.dart';
 /// Material 3 themes built only from the tokens.
 abstract final class AppTheme {
   static ThemeData light() => _build(AppColors.light, Brightness.light);
+
+  /// Status and navigation bars drawn over the app (edge to edge): clear
+  /// backgrounds and icons that contrast with a [brightness] background.
+  static SystemUiOverlayStyle systemBars(Brightness brightness) {
+    final icons = brightness == Brightness.dark ? Brightness.light : Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: icons,
+      statusBarBrightness: brightness,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarIconBrightness: icons,
+      systemNavigationBarContrastEnforced: false,
+    );
+  }
+
+  /// Light icons whatever the theme, over call screens and the photo viewer.
+  static final barsOnDark = systemBars(Brightness.dark);
   static ThemeData dark() => _build(AppColors.dark, Brightness.dark);
 
   static ThemeData _build(AppColors c, Brightness brightness) {
@@ -62,7 +80,7 @@ abstract final class AppTheme {
 
     const buttonShape = RoundedRectangleBorder(borderRadius: AppRadius.mdAll);
     const buttonSize = Size(64, AppSpacing.touch);
-    final overlay = brightness == Brightness.light ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light;
+    final overlay = systemBars(brightness);
 
     OutlineInputBorder inputBorder(Color color, double width) => OutlineInputBorder(
           borderRadius: AppRadius.mdAll,
@@ -87,7 +105,7 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: AppText.title.copyWith(color: c.textPrimary),
-        systemOverlayStyle: overlay.copyWith(statusBarColor: Colors.transparent),
+        systemOverlayStyle: overlay,
         shape: Border(bottom: BorderSide(color: c.border)),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -201,6 +219,16 @@ abstract final class AppTheme {
         backgroundColor: c.primary,
         textColor: c.onPrimary,
         textStyle: AppText.caption,
+      ),
+      // Off: muted thumb on the input fill with a visible outline, so the
+      // switch still reads as a control on a white card.
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? c.onPrimary : c.textMuted),
+        trackColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? c.primary : c.surfaceAlt),
+        trackOutlineColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? Colors.transparent : c.textMuted),
       ),
       radioTheme: RadioThemeData(
         fillColor: WidgetStateProperty.resolveWith(
