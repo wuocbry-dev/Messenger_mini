@@ -158,6 +158,42 @@ before the next `flutter run`. With both an emulator and a phone connected, add
 Do not point the app at the computer's LAN IP (`http://192.168.x.x:8080`):
 plain HTTP to other hosts is blocked on purpose, see below.
 
+### Emulator and phone together (two accounts)
+
+To chat or call between two accounts, run the app on an emulator and a phone
+at the same time. `tool/run-devices.ps1` runs `adb reverse tcp:8080 tcp:8080`
+on every connected device (the emulator accepts `adb reverse` too, so both
+use the same URL), then `flutter run -d all
+--dart-define=API_URL=http://localhost:8080`:
+
+```powershell
+.\tool\run-devices.ps1               # reverse + run on every device
+.\tool\run-devices.ps1 -ReverseOnly  # only the port forwarding (e.g. after replugging)
+.\tool\run-devices.ps1 -Port 8081    # backend on another port
+```
+
+Getting the phone listed by `adb devices`:
+
+- USB debugging: Settings → About phone → Software info → tap "Build number"
+  7 times, then Settings → Developer options → USB debugging. Accept the "Allow
+  USB debugging?" prompt on the phone (a device shown as `unauthorized` is
+  waiting for it).
+- LG phones (tested on an LG V30+, Android 9) only show up in adb when the USB
+  mode is **"Chỉ sạc" (charge only)**: pull down the notification shade, tap
+  the USB notification and choose it.
+- Wireless debugging (Android 11+ only): Developer options → Wireless
+  debugging → "Pair device with pairing code", then `adb pair <ip:port>` and
+  `adb connect <ip:port>`. Android 9 phones need the cable.
+
+`flutter run` builds only for each device's CPU type (see "APK size" below), so
+the phone gets a ~129 MB debug APK instead of the 274 MB one with every CPU
+type.
+
+The app supports Android 7 (API 24) and later. Below Android 13 there is no
+notification permission prompt (notifications follow the system setting for
+the app) and the gallery opens the system file picker instead of the photo
+picker.
+
 ### Other backends
 
 Point the app at another backend with a build-time define:
@@ -239,7 +275,15 @@ fine on a device.
 
    The APKs land in `build/app/outputs/flutter-apk/`. R8 shrinks the release
    build; `android/app/proguard-rules.pro` keeps Agora's and the notification
-   plugin's classes.
+   plugin's classes. With `--split-per-abi`, pick the APK for the phone's CPU:
+
+   | APK | Phones |
+   |---|---|
+   | `app-arm64-v8a-release.apk` | almost every phone from the last ~8 years (LG V30+, ...) |
+   | `app-armeabi-v7a-release.apk` | old or low-end 32-bit phones |
+   | `app-x86_64-release.apk` | emulators, a few Chromebooks |
+
+   `adb shell getprop ro.product.cpu.abi` prints a connected phone's CPU type.
 
 If Windows refuses to run `gen_snapshot.exe` or `font-subset.exe` ("An
 Application Control policy has blocked this file"), Smart App Control or a
@@ -251,8 +295,20 @@ SDK folder (or build on another machine). Debug builds do not use them.
 - `android/app/build.gradle.kts` compiles against SDK 37 (`permission_handler`
   needs it); `android/build.gradle.kts` sets `compileSdkVersion` / `minSdkVersion`
   on the root project for older plugins such as `agora_rtc_engine`.
-- The Agora SDK makes the debug APK large (all CPU types). For a release, build
-  per ABI: `flutter build apk --release --split-per-abi`.
+- APK size: the Agora SDK and the debug Flutter engine are large, ×3 CPU types.
+  `android/app/build.gradle.kts` leaves out Agora extensions the app never uses
+  (AI noise / echo, beauty, background segmentation, face tracking, lip sync,
+  spatial audio, AV1, screen sharing, ...) and the engine's Vulkan validation
+  layer, and when Flutter passes `-Ptarget-platform` (`flutter run`,
+  `--target-platform`) it packages only that CPU type's native libraries.
+  Debug APK: 370 MB → 274 MB with every CPU type, 129 MB for one phone
+  (`flutter build apk --debug --target-platform android-arm64`). For a release,
+  build per ABI: `flutter build apk --release --split-per-abi`. If Agora
+  features are added later (noise suppression, virtual background, ...),
+  remove the matching line from the excludes.
+- A debug APK rebuilt over an older one keeps the space of removed files (the
+  incremental packager does not shrink it); delete
+  `build/app/outputs/apk/debug/app-debug.apk` to see the real size.
 - `flutter_local_notifications` needs core library desugaring
   (`isCoreLibraryDesugaringEnabled` + `desugar_jdk_libs` in
   `android/app/build.gradle.kts`).

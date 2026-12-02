@@ -32,9 +32,24 @@ Client Flutter Android ở `mobile/` đã đủ tính năng (P0–P6). Đọc `A
      (không đổ chuông khi app đã bị tắt hẳn vì không có FCM).
    - Thêm mục "Android client" vào `docs/VOICE_CALL.md` và `docs/REALTIME.md`.
    - Chỉ sửa `docs/DECISIONS.md` nếu có quyết định kiến trúc mới.
+8. **Giảm dung lượng APK** (bổ sung 2026-12-02: APK debug hiện nặng 353 MB, cài qua USB vào máy thật rất lâu):
+   - Liệt kê thư viện native trong APK (`unzip -l build/app/outputs/flutter-apk/app-debug.apk "lib/*"`), ghi kích thước
+     từng nhóm vào nhật ký.
+   - Loại các extension Agora app không dùng (AI khử ồn, tách nền/segmentation, làm đẹp, nhận diện khuôn mặt, AV1,
+     spatial audio, content inspect, clear vision… — kiểm tra đúng tên `.so` thực tế) bằng `packaging.jniLibs.excludes`
+     trong `android/app/build.gradle.kts`, hoặc dùng bản SDK nhẹ hơn nếu `agora_rtc_engine` hỗ trợ. Giữ đủ những gì
+     gọi thoại/video cần; test `CallMedia` và build vẫn phải xanh.
+   - Bản release build bằng `--split-per-abi`; ghi vào README APK nào cho máy nào (máy thật thường dùng `arm64-v8a`).
+   - Ghi dung lượng APK debug và release trước/sau vào nhật ký.
+9. **Script chạy trên 2 máy** (P0 đã xong trước khi việc này được thêm): tạo `mobile/tool/run-devices.ps1` — với mỗi
+   thiết bị trong `adb devices` chạy `adb -s <serial> reverse tcp:8080 tcp:8080`, rồi
+   `flutter run -d all --dart-define=API_URL=http://localhost:8080`. Ghi vào README, kèm lưu ý máy LG chỉ hiện ADB khi
+   USB ở chế độ "Chỉ sạc". Máy thật của người dùng là LG V30+ Android 9 (API 28): mọi tính năng phải chạy được dưới
+   Android 13 (không có hỏi quyền thông báo, không có photo picker hệ thống).
 
 ## Hoàn thành khi
 - `flutter analyze` sạch, `flutter test` pass, build được APK release.
+- APK debug và release nhỏ hơn rõ rệt so với 353 MB (số liệu trước/sau ghi trong nhật ký).
 - Đã rà soát toàn bộ ảnh chụp theo UI-GUIDE.
 - "Cần thử tay": APK release trên máy thật với backend HTTPS trên VPS (đăng nhập, chat, ảnh, gọi,
   thông báo khi app ở nền, icon và splash).

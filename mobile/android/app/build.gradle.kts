@@ -9,6 +9,17 @@ plugins {
 val releaseKeys: Properties? = rootProject.file("key.properties").takeIf { it.exists() }?.let { file ->
     Properties().apply { file.inputStream().use { load(it) } }
 }
+/** ABIs named by Flutter's `-Ptarget-platform=android-arm64,...`, if given. */
+fun targetAbis(): List<String> {
+    val platforms = project.findProperty("target-platform") as String? ?: return emptyList()
+    val byPlatform = mapOf(
+        "android-arm" to "armeabi-v7a",
+        "android-arm64" to "arm64-v8a",
+        "android-x64" to "x86_64",
+    )
+    return platforms.split(",").mapNotNull { byPlatform[it.trim()] }
+}
+
 if (releaseKeys == null) {
     logger.warn("android/key.properties not found: release builds are signed with the debug key.")
 }
@@ -50,6 +61,45 @@ android {
                 storePassword = releaseKeys.getProperty("storePassword")
                 keyAlias = releaseKeys.getProperty("keyAlias")
                 keyPassword = releaseKeys.getProperty("keyPassword")
+            }
+        }
+    }
+
+    // Smaller APK: drop native libraries the app never loads. Agora ships its
+    // optional extensions (AI noise/echo, beauty, background segmentation,
+    // face tracking, lip sync, spatial audio, AV1, screen sharing, ...) in
+    // full-sdk; calls only use the core SDK (rtc-sdk, ffmpeg, fdkaac,
+    // soundtouch, aosl, video encoder/decoder), which stay. Agora loads
+    // extensions only when a feature asks for one. The Vulkan validation
+    // layer is a debugging aid of the Flutter engine.
+    packaging {
+        jniLibs {
+            excludes += listOf(
+                "lib/*/libagora_ai_echo_cancellation_extension.so",
+                "lib/*/libagora_ai_noise_suppression_extension.so",
+                "lib/*/libagora_audio_beauty_extension.so",
+                "lib/*/libagora_clear_vision_extension.so",
+                "lib/*/libagora_content_inspect_extension.so",
+                "lib/*/libagora_face_capture_extension.so",
+                "lib/*/libagora_face_detection_extension.so",
+                "lib/*/libagora_lip_sync_extension.so",
+                "lib/*/libagora_screen_capture_extension.so",
+                "lib/*/libagora_segmentation_extension.so",
+                "lib/*/libagora_spatial_audio_extension.so",
+                "lib/*/libagora_video_av1_encoder_extension.so",
+                "lib/*/libagora_video_quality_analyzer_extension.so",
+                "lib/*/libVkLayer_khronos_validation.so",
+            )
+            // `flutter run` (and `--target-platform`) builds Dart for the
+            // device's ABI only; leave out the other ABIs' native libraries
+            // too (Agora alone is ~50 MB per ABI). The Flutter plugin resets
+            // ndk.abiFilters, so this is done when packaging. Not with
+            // --split-per-abi, which picks ABIs itself.
+            val keep = targetAbis()
+            if (keep.isNotEmpty() && !project.hasProperty("split-per-abi")) {
+                excludes += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+                    .filterNot { it in keep }
+                    .map { "lib/$it/**" }
             }
         }
     }

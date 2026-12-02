@@ -284,9 +284,29 @@ Mỗi bước có một mục bên dưới. Agent ghi lại:
 
 ### P7
 - **Bắt đầu:** 2026-12-02
-- **Đã xong:** 1, 2, 3, 4, 5, 6 (cấu hình), 7
-- **Đang dở:** Chỉ còn build release: Smart App Control của Windows chặn `gen_snapshot.exe` / `font-subset.exe`
+- **Đã xong:** 1, 2, 3, 4, 5, 6 (cấu hình), 7, 8, 9
+- **Đang dở:** Build release: Smart App Control của Windows chặn `gen_snapshot.exe` / `font-subset.exe`
   ("An Application Control policy has blocked this file") — không phải lỗi code, cần người dùng cho phép.
+  Người dùng bổ sung việc 8 (giảm dung lượng APK) và 9 (script `tool/run-devices.ps1`) ngày 2026-12-02: cả hai đã xong.
+  Còn lại duy nhất: build release (rồi ghi dung lượng APK release vào mục dưới).
+- **Dung lượng APK (việc 8):** thư viện native trong APK debug đủ 3 ABI trước khi sửa = 316,7 MB (x86_64 94,8 · armeabi-v7a 91,3 ·
+  arm64-v8a 130,6). Theo nhóm: libflutter (debug) 109,6 · libagora-rtc-sdk 79,0 · libagora-ffmpeg 17,2 · VkLayer validation 15,7
+  (chỉ arm64) · extension Agora không dùng ~85 (lip_sync 13,5 · spatial_audio 13,3 · clear_vision 11,9 · ai_noise_suppression 6,0 ·
+  audio_beauty 5,5 · segmentation 4,8 · ai_echo_cancellation 4,8 · face_capture 4,4 · av1_encoder 4,1 · content_inspect 3,2 ·
+  video_quality_analyzer 2,4 · face_detection 2,2 · screen_capture 1,1) · còn lại < 5 mỗi thư viện.
+  Đã làm: `packaging.jniLibs.excludes` bỏ 13 extension Agora + VkLayer; khi có `-Ptarget-platform` (`flutter run`,
+  `--target-platform`) chỉ đóng gói thư viện của ABI đó (plugin Flutter ghi đè `ndk.abiFilters` nên lọc lúc đóng gói).
+  Agora không có bản SDK nhẹ hơn cho plugin này (`full-sdk` + `full-screen-sharing` cố định trong plugin).
+  Kết quả (build sạch): debug đủ 3 ABI **370,5 → 274,4 MB**; debug arm64 (`flutter run` lên máy thật /
+  `--target-platform android-arm64`) **128,9 MB**. Lưu ý: APK debug build đè (incremental) giữ "lỗ" của file đã bỏ — số 370 MB
+  vẫn còn tới khi xóa APK cũ. Release: chưa đo được (Smart App Control chặn).
+- **Script 2 máy (việc 9):** `tool/run-devices.ps1` (`-ReverseOnly`, `-Port`, tham số thêm cho `flutter run`). Đã chạy
+  `-ReverseOnly` thật: nhận LG-US998 (V30+, API 28) và emulator-5554 (API 36), `adb reverse` OK trên cả hai. README có cách bật
+  USB debugging, LG cần chế độ "Chỉ sạc", wireless debugging (Android 11+).
+- **Android 9:** rà lại: quyền thông báo dưới 13 không hỏi (plugin trả trạng thái bật/tắt hệ thống), chọn ảnh/file không cần
+  quyền bộ nhớ, `CallService` có nhánh < Android 11. Thêm `SystemChrome.setEnabledSystemUIMode(edgeToEdge)` để thanh điều hướng
+  trong suốt như Android 15. Đã cài APK debug arm64 (129 MB, cài 10,5 s) lên LG V30+: app mở, không FATAL, thanh trạng thái/điều
+  hướng đúng chế độ sáng.
 - **Kết quả kiểm tra:** `flutter analyze`: No issues found. `flutter test`: 404 passed (thêm `test/app_lifecycle_test.dart`,
   `test/ui/notifications_test.dart` 16 test, `test/ui/call_keep_alive_test.dart`). `flutter test screenshot_test
   --update-goldens`: 120 ảnh. `flutter build apk --debug`: thành công. `flutter build apk --release
@@ -303,6 +323,8 @@ Mỗi bước có một mục bên dưới. Agent ghi lại:
   Các màn còn lại (chat, nhóm, đính kèm, gọi 1-1/nhóm, tab Cuộc gọi) không lệch so với lần soát P6.
   Test cũ "Cài đặt xác nhận đăng xuất / chọn giao diện" sửa để cuộn nút ra khỏi vùng thanh tab (danh sách dài hơn).
 - **Cần thử tay:** (APK release trên máy thật, backend HTTPS trên VPS)
+  - **Sau khi bỏ extension Agora (việc 8):** gọi thoại + video thật giữa LG V30+ và emulator (`tool/run-devices.ps1`):
+    có tiếng hai chiều, có hình, đổi camera, tắt/bật mic, viền "đang nói" ở gọi nhóm. Logcat không có lỗi nạp `libagora_*`.
   - Build release sau khi cho phép Flutter SDK trong Smart App Control; cài APK, đăng nhập, chat, gửi ảnh, gọi.
   - Icon launcher (tròn/vuông theo launcher, icon theo chủ đề Android 13), splash Android 12+ nền tím có bong bóng.
   - Android 13+: hỏi quyền thông báo một lần sau đăng nhập; tắt/bật ở Cài đặt.

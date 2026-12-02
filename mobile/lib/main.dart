@@ -26,6 +26,10 @@ import 'shared/ui/ui.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   DeviceImagePicker.useSystemPhotoPicker();
+  // Draw behind the status and navigation bars on every Android version
+  // (Android 15 forces it; older ones, like Android 9, would otherwise show
+  // an opaque bar under the transparent style set in the app builder).
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final theme = await ThemeController.load();
   final notificationSettings = await NotificationSettings.load();
   final notifier = DeviceNotifier();
